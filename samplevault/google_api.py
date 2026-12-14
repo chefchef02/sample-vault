@@ -273,6 +273,8 @@ class Google:
                 m = re.search(r'HYPERLINK\("([^"]+)"', formula)
                 helper.append((i + 2, [song, genre, country, m.group(1) if m else ""]))
         svc.batchUpdate(spreadsheetId=sid, body={"requests": reqs}).execute()
+        if rows:
+            self._relink(sid, 2, len(rows) + 1)
         if helper:
             svc.values().batchUpdate(spreadsheetId=sid, body={"valueInputOption": "RAW", "data": [
                 {"range": f"{tab}!{_col(NVIS)}{row}:{_col(NCOL - 1)}{row}", "values": [vals]} for row, vals in helper
@@ -291,6 +293,15 @@ class Google:
         return [rc(0, NVIS, {"backgroundColor": _rgb(bg), "textFormat": text},
                    "userEnteredFormat(backgroundColor,textFormat)"),
                 rc(5, 7, {"textFormat": link}, "userEnteredFormat.textFormat")]
+
+    def _relink(self, sid: str, first: int, last: int) -> None:
+        """Hücre biçimi yazmak HYPERLINK formülünün tıklanabilirliğini siler; F:G formüllerini aynen
+        yeniden yazarak linkleri geri getirir. Biçimlendirmeden SONRA çağrılmalı (satırlar 1 tabanlı)."""
+        svc = self.sheets.spreadsheets().values()
+        rng = f"{config.SHEET_TAB}!F{first}:G{last}"
+        vals = svc.get(spreadsheetId=sid, range=rng, valueRenderOption="FORMULA").execute().get("values", [])
+        if vals:
+            svc.update(spreadsheetId=sid, range=rng, valueInputOption="USER_ENTERED", body={"values": vals}).execute()
 
     # --- Şarkı bazlı gruplu satırlar -----------------------------------------
     # Şarkı satırı: Kategori | Sanatçı - Şarkı | "N crop" | | | | 🎵 Tamamı | | | (gizli: şarkı, tür, ülke)
@@ -342,6 +353,7 @@ class Google:
             svc.values().update(spreadsheetId=sid, range=f"{tab}!A{top + 1}:{last}{top + 2}",
                                 valueInputOption="USER_ENTERED", body={"values": [parent, child]}).execute()
             reqs = fmt(top, parent_bg, True) + fmt(top + 1, child_bg, False) + group(top + 1, top + 2)
+            touched = (top + 1, top + 2)
         else:  # mevcut şarkıya crop ekle
             n = 0
             while p + 1 + n < len(rows) and not (len(rows[p + 1 + n]) > 1 and rows[p + 1 + n][1]) \
@@ -362,8 +374,10 @@ class Google:
             svc.values().update(spreadsheetId=sid, range=f"{tab}!C{parent_idx + 1}",
                                 valueInputOption="RAW", body={"values": [[f"{n + 1} crop"]]}).execute()
             reqs = fmt(new_idx, child_bg, False) + group(parent_idx + 1, new_idx + 1)
+            touched = (new_idx + 1, new_idx + 1)
 
         svc.batchUpdate(spreadsheetId=sid, body={"requests": reqs}).execute()
+        self._relink(sid, *touched)
         self.state.save()
         return self.state.data["sheet_url"]
 

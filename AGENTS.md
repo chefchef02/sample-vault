@@ -86,7 +86,7 @@ Eski arşivlerde tam şarkı WAV olabilir; `find_full()` ikisini de bulur.
 - Tabloyu `en_US` yereliyle oluştur; `tr_TR`'de formüller (virgül ayracı) hata verir.
 - Tablo yapısı: şarkı satırı (kategori, şarkı, "N crop", tam şarkı linki) + altında katlanabilir crop satırları
   (`addDimensionGroup`). Şarkı satırı `B` sütunu dolu olandır; crop satırlarında `B` boştur — bu kurala dayanılır.
-- `yt-dlp` sık bozulur: güncel sürüm `updater.update_ytdlp()` ile indirilir, `launcher.py` onu `sys.path` başına koyar.
+- Bir hücreye `textFormat` yazmak `HYPERLINK` formülünün linkini siler (hücre tıklanmaz). Biçimlendirmeden sonra\n  `Google._relink()` çağır.\n- `yt-dlp` sık bozulur: güncel sürüm `updater.update_ytdlp()` ile indirilir, `launcher.py` onu `sys.path` başına koyar.
 - Windows alt süreçleri `creationflags=CREATE_NO_WINDOW` ile açılır (pythonw/exe'de konsol penceresi çıkmasın).
 - Tkinter arayüzünde renkler `P` sözlüğünden gelir; tema değişince arayüz yeniden kurulur (`set_theme`).
 - Zaman girişi: `3:43`, `3.43` (dk.sn), `83` kabul edilir (`norm_time`, `parse_time`).
