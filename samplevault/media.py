@@ -1,0 +1,204 @@
+"""yt-dlp ile indirme, ffmpeg ile kesme/dönüştürme."""
+from __future__ import annotations
+
+import os
+import shutil
+import subprocess
+from pathlib import Path
+
+from .models import Sample
+
+
+_NOWIN = 0x08000000 if os.name == "nt" else 0  # alt süreçler için konsol penceresi açma
+
+
+def _add_winget_ffmpeg_to_path() -> None:
+    """Kısayoldan açılan uygulama güncel PATH'i görmeyebilir; WinGet'teki ffmpeg'i bul."""
+    if shutil.which("ffmpeg"):
+        return
+    base = os.environ.get("LOCALAPPDATA")
+    if not base:
+        return
+    for exe in Path(base, "Microsoft", "WinGet", "Packages").glob("**/ffmpeg.exe"):
+        os.environ["PATH"] = str(exe.parent) + os.pathsep + os.environ.get("PATH", "")
+        return
+
+
+def install_ffmpeg() -> None:
+    """Windows'ta winget ile ffmpeg kurar (kullanıcı bir şey yapmaz)."""
+    if not shutil.which("winget"):
+        raise RuntimeError("winget bulunamadı; ffmpeg'i elle kur: https://ffmpeg.org/download.html")
+    p = subprocess.run(
+        ["winget", "install", "--id", "Gyan.FFmpeg", "-e", "--silent",
+         "--accept-source-agreements", "--accept-package-agreements"],
+        capture_output=True, text=True, encoding="utf-8", errors="replace", creationflags=_NOWIN)
+    if p.returncode != 0 and "already installed" not in (p.stdout + p.stderr).lower():
+        raise RuntimeError((p.stdout or p.stderr).strip().splitlines()[-1] if (p.stdout or p.stderr) else "winget hatası")
+
+
+def ensure_tools() -> None:
+    _add_winget_ffmpeg_to_path()
+    missing = [t for t in ("ffmpeg", "ffprobe") if not shutil.which(t)]
+    if missing:
+        raise RuntimeError(
+            f"{', '.join(missing)} bulunamadı. Kurulum: 'winget install Gyan.FFmpeg' "
+            "(sonra terminali yeniden aç)."
+        )
+
+
+def _run(cmd: list[str]) -> None:
+    p = subprocess.run(cmd, capture_output=True, text=True, encoding="utf-8", errors="replace",
+                       creationflags=_NOWIN)
+    if p.returncode != 0:
+        raise RuntimeError("ffmpeg hatası:\n" + "\n".join(p.stderr.strip().splitlines()[-6:]))
+
+
+def probe_duration(path: Path) -> float:
+    p = subprocess.run(
+        ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "csv=p=0", str(path)],
+        capture_output=True, text=True, creationflags=_NOWIN,
+    )
+    try:
+        return float(p.stdout.strip())
+    except ValueError:
+        return 0.0
+
+
+_GENRES = [  # özelden genele; ilk eşleşen kazanır
+    "Jazz Fusion", "Contemporary Jazz", "Spiritual Jazz", "Free Jazz", "Modal Jazz", "Jazz Funk", "Acid Jazz",
+    "Smooth Jazz", "Latin Jazz", "Jazz", "City Pop", "Italo Disco", "Disco", "Boogie", "Funk", "Soul",
+    "Bossa Nova", "Samba", "MPB", "Psychedelic Rock", "Progressive Rock", "Krautrock", "New Wave", "Post-Punk",
+    "Synth Pop", "Synthwave", "Ambient", "Library Music", "Soundtrack", "Lo-Fi", "Hip Hop", "R&B", "Reggae",
+    "Dub", "Afrobeat", "Blues", "Gospel", "Folk", "Classical", "Techno", "House", "Electronic", "Rock", "Pop",
+]
+_COUNTRIES = {  # eşleşen sözcük(ler) -> ülke
+    "Japan": ["japan", "japanese", "日本"], "Brazil": ["brazil", "brazilian", "brasil"],
+    "Italy": ["italy", "italian", "italia"], "France": ["france", "french"], "Germany": ["germany", "german"],
+    "United Kingdom": ["uk", "british", "england", "united kingdom"], "USA": ["usa", "american", "u.s.a"],
+    "Turkey": ["turkey", "turkish", "türkiye"], "Spain": ["spain", "spanish"], "Nigeria": ["nigeria", "nigerian"],
+    "Jamaica": ["jamaica", "jamaican"], "Korea": ["korea", "korean"], "Netherlands": ["netherlands", "dutch"],
+    "Sweden": ["sweden", "swedish"], "Argentina": ["argentina", "argentinian"], "Mexico": ["mexico", "mexican"],
+    "Russia": ["russia", "russian", "soviet"], "India": ["india", "indian"], "Greece": ["greece", "greek"],
+}
+
+
+def guess_genre_country(strong: str, weak: str = "") -> tuple[str, str]:
+    """Başlık/etiketlerden (güçlü) ve açıklamadan (zayıf) tür ve ülke tahmini; bulamazsa boş döner."""
+    import re
+
+    def find_genre(text: str) -> str:
+        low = text.lower()
+        for g in _GENRES:
+            if re.search(r"(?<![a-z])" + re.escape(g.lower()).replace(r"\ ", r"[\s\-]?") + r"(?![a-z])", low):
+                return g
+        return ""
+
+    def find_country(text: str) -> str:
+        low = text.lower()
+        for name, words in _COUNTRIES.items():
+            for w in words:
+                if re.search(r"(?<![a-z])" + re.escape(w) + r"(?![a-z])", low) or (not w.isascii() and w in low):
+                    return name
+        return ""
+
+    return find_genre(strong) or find_genre(weak), find_country(strong) or find_country(weak)
+
+
+def fetch_meta(url: str) -> dict:
+    """Videoyu indirmeden bilgilerini okur ve artist/title/year tahmini döner."""
+    import re
+    import yt_dlp
+
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(url, download=False)
+    if info and "entries" in info:
+        info = next(e for e in info["entries"] if e)
+
+    raw_title = info.get("track") or info.get("title") or ""
+    artist = info.get("artist") or ""
+    if isinstance(artist, list):
+        artist = ", ".join(artist)
+    title = info.get("track") or ""
+    if not (artist and title):
+        noise = re.compile(r"\s*[\(\[][^)\]]*(official|video|audio|lyrics?|remaster|hd|hq|visualizer)[^)\]]*[\)\]]",
+                           re.I)
+        t = noise.sub("", info.get("title") or "").strip()
+        parts = re.split(r"\s+[-–—]\s+", t, maxsplit=1)
+        if len(parts) == 2:
+            artist, title = artist or parts[0], title or parts[1]
+        else:
+            artist = artist or re.sub(r"\s*-\s*Topic$", "", info.get("uploader") or "")
+            title = title or t
+    # Emoji/bayrak temizle; başlıktaki "... 1976 ..." gibi yıldan sonrasını (tür/ülke etiketi) at
+    def tidy(s: str) -> str:
+        s = re.sub(r"[^\w\s\-&'.,()!?/]", "", s, flags=re.UNICODE)
+        return re.sub(r"\s+", " ", s).strip(" -–—")
+    artist, title = tidy(artist), tidy(title)
+    year = info.get("release_year") or 0
+    m = re.search(r"\b(19[2-9]\d|20[0-2]\d)\b", info.get("title") or "")
+    if not year and m:
+        year = int(m.group(1))
+    if m:
+        title = tidy(re.split(r"\b(?:19[2-9]\d|20[0-2]\d)\b", title)[0]) or title
+        title = tidy(re.sub(r"\b(JAPAN|Japanese)\b.*$", "", title, flags=re.I)) or title
+    if not year and info.get("upload_date"):
+        year = int(info["upload_date"][:4])
+    strong = " ".join([info.get("title") or "", " ".join(info.get("tags") or [])])
+    weak = (info.get("description") or "")[:800]
+    genre, country = guess_genre_country(strong, weak)
+    if not genre and info.get("genre"):
+        genre = str(info["genre"]).split(",")[0].strip()
+    return {"artist": artist.strip(), "title": title.strip() or raw_title,
+            "year": int(year or 0), "duration": info.get("duration") or 0,
+            "video_title": info.get("title") or "", "genre": genre, "country": country}
+
+
+def download(sample: Sample, workdir: Path) -> tuple[Path, str]:
+    """URL varsa onu, yoksa 'Sanatçı - Şarkı' araması ile ilk sonucu indirir.
+    Dönüş: (ham ses dosyası, bulunan video başlığı)."""
+    import yt_dlp
+
+    query = sample.url or f"ytsearch1:{sample.artist} - {sample.title}"
+    opts = {
+        "format": "bestaudio/best",
+        "outtmpl": str(workdir / "src.%(ext)s"),
+        "noplaylist": True,
+        "quiet": True,
+        "no_warnings": True,
+        "noprogress": True,
+    }
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(query, download=True)
+        if info and "entries" in info:
+            entries = [e for e in info["entries"] if e]
+            if not entries:
+                raise RuntimeError("yt-dlp arama sonucu bulamadı. JSON'a 'url' ekleyerek dene.")
+            info = entries[0]
+    files = sorted(workdir.glob("src.*"))
+    if not files:
+        raise RuntimeError("İndirilen dosya bulunamadı.")
+    return files[0], (info or {}).get("title", "?")
+
+
+def to_wav(src: Path, dst: Path) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-c:a", "pcm_s24le", str(dst)])
+
+
+def cut_wav(src: Path, dst: Path, start: float, end: float) -> None:
+    """Çıkış tarafında seek: örnek-hassas kesim (24-bit WAV)."""
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    _run([
+        "ffmpeg", "-y", "-v", "error", "-i", str(src),
+        "-ss", f"{start:.3f}", "-to", f"{end:.3f}",
+        "-vn", "-c:a", "pcm_s24le", str(dst),
+    ])
+
+
+def to_mp3(src: Path, dst: Path, tags: dict[str, str] | None = None) -> None:
+    dst.parent.mkdir(parents=True, exist_ok=True)
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-c:a", "libmp3lame", "-b:a", "320k"]
+    for k, v in (tags or {}).items():
+        cmd += ["-metadata", f"{k}={v}"]
+    _run(cmd + [str(dst)])

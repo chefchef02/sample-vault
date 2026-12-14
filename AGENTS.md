@@ -1,0 +1,64 @@
+# Sample Vault — AGENTS.md
+
+Bu dosya Codex, Antigravity, Claude Code ve diğer kodlama ajanları için **tek doğruluk kaynağıdır**
+(`CLAUDE.md` ve `GEMINI.md` buraya yönlendirir). Kullanıcı arayüzü ve kullanıcıya yazılan metinler **Türkçe**.
+
+## Ne yapar
+Müzik prodüksiyonu için sample arşivi aracı (Windows masaüstü uygulaması). YouTube linki + crop aralıkları girilir; araç:
+yt-dlp ile indirir → ffmpeg ile milimetrik keser → yerel klasöre WAV (24-bit) yazar → Drive'a MP3 yükler → Google Sheets'e
+şarkı bazlı gruplu satır ekler. Her kullanıcı **kendi Google hesabıyla** girer; verisi kendi bilgisayarında/Drive'ında kalır.
+
+## Yapı
+```
+app.py                  Tkinter arayüzü (8 tema, çoklu crop, güncelleme düğmesi). Giriş: main()
+launcher.py             PyInstaller girişi: paketteki kodu ya da indirilmiş daha yeni kodu çalıştırır
+samplevault/
+  version.py            VERSION = "x.y.z"  (güncelleme karşılaştırması bununla yapılır)
+  config.py             Yollar, sabitler, GITHUB_REPO, gömülü OAuth istemcisi (client.json) araması
+  models.py             Sample, zaman ayrıştırma, ana-tür eşlemesi (broad_genre), yerel yollar
+  media.py              yt-dlp, ffmpeg, video bilgisinden artist/title/yıl/tür/ülke tahmini
+  pipeline.py           indir → kes → Drive → Sheets (arayüz ve CLI ortak kullanır)
+  google_api.py         OAuth (yalnız drive.file), Drive klasörleri, Sheets tema/gruplama
+  updater.py            GitHub Release'inden code.zip + güncel yt-dlp indirir
+run.py                  Terminal (rich) arayüzü — yedek/test amaçlı
+scripts/                package.py, build.ps1, release.ps1
+installer.iss           Inno Setup betiği (SampleVault-Setup.exe)
+docs/                   GitHub Pages: ana sayfa + gizlilik (Google OAuth için gerekli)
+```
+
+## Klasör düzeni (kullanıcının bilgisayarında)
+`~/Music/Sample_Vault/<Ana Tür>/<Ülke>/<Sanatçı - Şarkı>/{Chops, Full_Track}` ; MP3 önizlemeler gizli `.previews/` altında
+aynı hiyerarşiyle. Drive'da aynı hiyerarşi (`Sample_Vault/...`). Alt tür ("Jazz Fusion") yalnız tabloda görünür,
+klasör `broad_genre()` ile ana türe düşer. Kullanıcı verisi: `~/.sample_vault/` (token.json, state.json, ui.json, updates/).
+
+## Çalıştırma / test
+```powershell
+pip install -r requirements-dev.txt
+python app.py                 # arayüz
+python run.py                 # terminal arayüzü
+```
+- ffmpeg gerekir (`winget install Gyan.FFmpeg`; uygulama yoksa kendisi kurmayı dener).
+- Google için proje köküne `credentials.json` (OAuth "Desktop app" istemcisi) koy. **Commit'leme.**
+- Arayüz görüntüsü doğrulamak için `PIL.ImageGrab` ile pencere ekran görüntüsü alınabilir (pencereyi `-topmost` yap).
+
+## Derleme ve yayın (otomatik güncelleme zinciri)
+```powershell
+# 1) samplevault/version.py içinde VERSION'ı artır (örn 1.0.1)
+# 2) tek komut: derle + GitHub Release oluştur (code.zip + SampleVault-Setup.exe)
+powershell -File scripts/release.ps1 -Notes "Ne değişti"
+```
+Kurulu uygulamalar açılışta (6 saatte bir) `releases/latest` içindeki `code.zip`'i indirir; bir sonraki açılışta
+`launcher.py` yeni kodu kullanır. Yalnızca **saf Python kodu** bu yolla güncellenir. Yeni bir **bağımlılık** eklenirse
+(`requirements.txt`) `SampleVault-Setup.exe` yeniden dağıtılmalıdır (kullanıcılar yeni kurulumu indirir).
+
+## Kurallar ve tuzaklar
+- **Gizli dosyaları commit'leme:** `credentials.json`, `client.json`, `token.json` (bkz. `.gitignore`).
+- Google kapsamı **yalnız** `drive.file` kalmalı (hassas kapsam eklenirse doğrulama/uyarı çıkar). Sheets API bununla çalışır.
+- Tabloyu `en_US` yereliyle oluştur; `tr_TR`'de formüller (virgül ayracı) hata verir.
+- Tablo yapısı: şarkı satırı (kategori, şarkı, "N crop", tam şarkı linki) + altında katlanabilir crop satırları
+  (`addDimensionGroup`). Şarkı satırı `B` sütunu dolu olandır; crop satırlarında `B` boştur — bu kurala dayanılır.
+- `yt-dlp` sık bozulur: güncel sürüm `updater.update_ytdlp()` ile indirilir, `launcher.py` onu `sys.path` başına koyar.
+- Windows alt süreçleri `creationflags=CREATE_NO_WINDOW` ile açılır (pythonw/exe'de konsol penceresi çıkmasın).
+- Tkinter arayüzünde renkler `P` sözlüğünden gelir; tema değişince arayüz yeniden kurulur (`set_theme`).
+- Zaman girişi: `3:43`, `3.43` (dk.sn), `83` kabul edilir (`norm_time`, `parse_time`).
+- Kullanıcıya özel veriye (kendi tablosu/Drive'ı) test için dokunma; geçici test satırlarını işin sonunda sil.

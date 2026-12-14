@@ -1,0 +1,70 @@
+"""Arayüzün (app.py) kullandığı ortak iş hattı: indir → kes → Drive → Sheets."""
+from __future__ import annotations
+
+import tempfile
+from pathlib import Path
+from typing import Callable
+
+from . import config, media
+from .models import Sample
+
+Log = Callable[[str], None]
+
+
+def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
+    # 1) Tam şarkı: arşivde yoksa indir -> WAV
+    if sample.full_wav.exists():
+        log("Tam şarkı arşivde var, indirme atlandı")
+    else:
+        log("Şarkı indiriliyor…")
+        src, found = media.download(sample, tmp)
+        media.to_wav(src, sample.full_wav)
+        src.unlink(missing_ok=True)
+        log(f"İndirildi: {found}")
+
+    # 2) Milimetrik kesim
+    dur = media.probe_duration(sample.full_wav)
+    if dur and sample.end > dur + 0.05:
+        raise ValueError(f"Bitiş ({sample.end:.1f}s) şarkı süresini ({dur:.1f}s) aşıyor.")
+    log("Kesiliyor (WAV 24-bit + MP3 320k)…")
+    media.cut_wav(sample.full_wav, sample.chop_wav, sample.start, sample.end)
+    media.to_mp3(sample.chop_wav, sample.chop_mp3,
+                 {"title": f"{sample.title} [{sample.section}]", "artist": sample.artist})
+    config.hide(config.PREVIEWS)
+
+    if google is None:
+        log("Google bağlı değil: Drive/Sheets adımları atlandı")
+        return
+
+    # 3) Drive
+    log("Drive'a yükleniyor…")
+    folder = google.song_folder(sample)
+    chop_link = google.upload(sample.chop_mp3, folder)
+    full_link = state.data["fulls"].get(sample.full_key)
+    if not full_link:
+        full_mp3 = tmp / sample.full_name("mp3")
+        media.to_mp3(sample.full_wav, full_mp3,
+                     {"title": sample.title, "artist": sample.artist, "date": str(sample.year)})
+        full_link = google.upload(full_mp3, folder)
+        state.data["fulls"][sample.full_key] = full_link
+        state.save()
+
+    # 4) Sheets
+    log("Tabloya işleniyor…")
+    google.add_crop(sample, chop_link, full_link)
+
+
+def run_samples(samples: list[Sample], google, state, log: Log) -> tuple[int, list[str]]:
+    """Dönüş: (başarılı sayısı, hata mesajları). Bir crop patlarsa diğerlerine devam eder."""
+    ok, errors = 0, []
+    with tempfile.TemporaryDirectory(prefix="vault_") as tmp:
+        for i, s in enumerate(samples, 1):
+            log(f"━ Crop {i}/{len(samples)}: {s.section}  ({s.duration_text})")
+            try:
+                process_one(s, google, state, log, Path(tmp))
+                ok += 1
+                log(f"✔ Crop {i} tamam")
+            except Exception as e:  # noqa: BLE001 - kullanıcıya göster, devam et
+                errors.append(f"Crop {i} ({s.section}): {e}")
+                log(f"✘ Crop {i} hata: {e}")
+    return ok, errors

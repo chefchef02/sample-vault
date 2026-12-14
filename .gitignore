@@ -1,0 +1,14 @@
+# gizli / kişisel — ASLA commit'leme
+credentials.json
+client.json
+token.json
+.sample_vault/
+# derleme çıktıları
+build/
+dist/
+__pycache__/
+*.pyc
+*.spec
+# kullanıcıya özel tek seferlik betikler
+migrate_layout.py
+relocate_layout.py

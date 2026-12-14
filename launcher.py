@@ -1,0 +1,54 @@
+"""PyInstaller giriş noktası. Paketle gelen kodu veya (daha yeniyse) indirilmiş güncellemeyi çalıştırır.
+Kullanıcı kendi bilgisayarında hiçbir şey yapmaz: güncellemeler arka planda iner, bir sonraki açılışta devreye girer."""
+from __future__ import annotations
+
+import json
+import os
+import re
+import sys
+from pathlib import Path
+
+if False:  # PyInstaller'ın bağımlılıkları pakete almasını sağlar (hiç çalışmaz)
+    import ctypes, queue, threading, tkinter, tkinter.font, tkinter.messagebox  # noqa: E401,F401
+    import google.auth.transport.requests, google.oauth2.credentials  # noqa: E401,F401
+    import google_auth_oauthlib.flow, googleapiclient.discovery, googleapiclient.http  # noqa: E401,F401
+    import yt_dlp  # noqa: F401
+
+CONFIG_DIR = Path(os.environ.get("SAMPLE_VAULT_CONFIG", Path.home() / ".sample_vault"))
+UPDATES = CONFIG_DIR / "updates"
+
+
+def _vt(v: str):
+    return tuple(int(x) for x in re.findall(r"\d+", v))
+
+
+def _version_of(code_dir: Path) -> str:
+    try:
+        return re.search(r'VERSION\s*=\s*"([^"]+)"', (code_dir / "samplevault" / "version.py").read_text("utf-8")).group(1)
+    except Exception:
+        return "0"
+
+
+def main() -> None:
+    bundled = Path(getattr(sys, "_MEIPASS", Path(__file__).resolve().parent)) / "app_code"
+    if not bundled.exists():  # geliştirme: kaynak klasör
+        bundled = Path(__file__).resolve().parent
+    code = bundled
+    try:
+        st = json.loads((UPDATES / "updater.json").read_text("utf-8"))
+        cand = Path(st.get("app_path", ""))
+        if cand.exists() and (cand / "app.py").exists() and _vt(_version_of(cand)) > _vt(_version_of(bundled)):
+            code = cand
+        yt = Path(st.get("ytdlp_path", ""))
+        if yt.exists():
+            sys.path.insert(0, str(yt))  # güncel yt-dlp, paketteki kopyanın önüne geçer
+    except Exception:
+        pass
+    sys.path.insert(0, str(code))
+    os.chdir(code)
+    import app  # noqa: E402
+    app.main()
+
+
+if __name__ == "__main__":
+    main()
