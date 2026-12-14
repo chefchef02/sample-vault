@@ -1,7 +1,10 @@
 """Google Drive yükleme + Google Sheets arayüzü (OAuth)."""
 from __future__ import annotations
 
+import functools
 import json
+import re
+import threading
 from pathlib import Path
 
 from . import config
@@ -11,6 +14,8 @@ from .models import Sample
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]
 FOLDER_MIME = "application/vnd.google-apps.folder"
 LAST_ROW = 2000  # biçimlendirme/doğrulama bu satıra kadar uygulanır
+NVIS = 9   # görünen sütunlar (A..I)
+NCOL = 13  # + gizli yardımcılar (J..M)
 
 # Tema: Teenage Engineering tarzı krem zemin + mono font + turuncu vurgu, küçük Japon dokunuşları
 BG = "#E9E4D6"
@@ -21,6 +26,20 @@ FONT = "Space Mono"
 # Ana tür başına döngüyle atanan sönük (muted) tonlar
 PASTELS = ["#D3DCC8", "#E6D3B3", "#CFDCE3", "#E8CDC2", "#DAD3E6", "#EADFA6",
            "#C6DDD5", "#E5C8B0", "#D8D5C6", "#D7E2BD", "#E2C6D3", "#C9D3E8"]
+
+
+def _col(i: int) -> str:
+    """0 -> A, 8 -> I, 12 -> M"""
+    return chr(ord("A") + i)
+
+
+def _locked(fn):
+    """Aynı Google istemcisini birden çok iş parçacığı (arayüz/kütüphane/işlem) güvenle kullansın."""
+    @functools.wraps(fn)
+    def wrapper(self, *a, **k):
+        with self.lock:
+            return fn(self, *a, **k)
+    return wrapper
 
 
 def _rgb(hex_color: str) -> dict:
@@ -54,6 +73,7 @@ class Google:
         from googleapiclient.discovery import build
 
         self.state = state
+        self.lock = threading.RLock()
         creds = self._auth()
         self.drive = build("drive", "v3", credentials=creds, cache_discovery=False)
         self.sheets = build("sheets", "v4", credentials=creds, cache_discovery=False)
@@ -101,6 +121,7 @@ class Google:
         files = res.get("files", [])
         return files[0]["id"] if files else None
 
+    @_locked
     def folder(self, name: str, parent: str | None = None) -> str:
         fid = self._find(name, parent, folder=True)
         if fid:
@@ -110,6 +131,7 @@ class Google:
             body["parents"] = [parent]
         return self.drive.files().create(body=body, fields="id").execute()["id"]
 
+    @_locked
     def upload(self, path: Path, folder_id: str, mime: str = "audio/mpeg") -> str:
         """Aynı isimli dosya varsa üzerine yazar; webViewLink döner."""
         from googleapiclient.http import MediaFileUpload
@@ -123,6 +145,7 @@ class Google:
             f = self.drive.files().create(body=body, media_body=media, fields="webViewLink").execute()
         return f["webViewLink"]
 
+    @_locked
     def song_folder(self, sample: Sample) -> str:
         """Drive: Sample_Vault / <Ana Tür> / <Ülke> / <Sanatçı - Şarkı>"""
         parent = self.folder(config.DRIVE_ROOT)
@@ -131,6 +154,9 @@ class Google:
         return parent
 
     # ----------------------------------------------------------------- Sheets
+    # Sütunlar: A Kategori | B Şarkı | C Bölüm | D Süre | E Vibe | F Chop linki | G Tam şarkı | H Durum | I Proje
+    #           J..M gizli yardımcılar: J şarkı, K ana tür, L ülke, M chop URL (istatistik ve kütüphane için)
+    @_locked
     def ensure_sheet(self) -> tuple[str, int]:
         sid, gid = self.state.data.get("sheet_id"), self.state.data.get("sheet_gid")
         if sid is not None and gid is not None:
@@ -140,7 +166,7 @@ class Google:
             "properties": {"title": config.SHEET_TITLE, "locale": "en_US"},
             "sheets": [{"properties": {
                 "title": config.SHEET_TAB,
-                "gridProperties": {"frozenRowCount": 1, "rowCount": LAST_ROW, "columnCount": 8,
+                "gridProperties": {"frozenRowCount": 1, "rowCount": LAST_ROW, "columnCount": NCOL,
                                    "rowGroupControlAfter": False},  # +/- düğmesi şarkı satırında
             }}],
         }
@@ -151,10 +177,11 @@ class Google:
         self.state.save()
 
         self.sheets.spreadsheets().values().update(
-            spreadsheetId=sid, range=f"{config.SHEET_TAB}!A1:H1",
+            spreadsheetId=sid, range=f"{config.SHEET_TAB}!A1:{_col(NVIS - 1)}1",
             valueInputOption="RAW", body={"values": [config.HEADERS]},
         ).execute()
         self.sheets.spreadsheets().batchUpdate(spreadsheetId=sid, body={"requests": self._layout(gid)}).execute()
+        self.ensure_stats()
         return sid, gid
 
     @staticmethod
@@ -176,11 +203,11 @@ class Google:
         line = {"style": "SOLID", "width": 1, "color": _rgb(LINE)}
         reqs: list[dict] = [
             {"updateSheetProperties": {"properties": {"sheetId": gid, "gridProperties": {
-                "hideGridlines": True, "frozenRowCount": 1, "rowGroupControlAfter": False}},
-                "fields": "gridProperties(hideGridlines,frozenRowCount,rowGroupControlAfter)"}},
-            {"repeatCell": {"range": rng(1, LAST_ROW, 0, 8), "cell": {"userEnteredFormat": body_fmt},
+                "hideGridlines": True, "frozenRowCount": 1, "rowGroupControlAfter": False, "columnCount": NCOL}},
+                "fields": "gridProperties(hideGridlines,frozenRowCount,rowGroupControlAfter,columnCount)"}},
+            {"repeatCell": {"range": rng(1, LAST_ROW, 0, NVIS), "cell": {"userEnteredFormat": body_fmt},
                             "fields": "userEnteredFormat(backgroundColor,wrapStrategy,verticalAlignment,textFormat)"}},
-            {"repeatCell": {"range": rng(0, 1, 0, 8), "cell": {"userEnteredFormat": head_fmt},
+            {"repeatCell": {"range": rng(0, 1, 0, NVIS), "cell": {"userEnteredFormat": head_fmt},
                             "fields": "userEnteredFormat(backgroundColor,horizontalAlignment,verticalAlignment,textFormat)"}},
             {"updateDimensionProperties": {
                 "range": {"sheetId": gid, "dimension": "ROWS", "startIndex": 0, "endIndex": 1},
@@ -188,15 +215,19 @@ class Google:
             {"repeatCell": {"range": rng(1, LAST_ROW, 5, 8),
                             "cell": {"userEnteredFormat": {"horizontalAlignment": "CENTER"}},
                             "fields": "userEnteredFormat.horizontalAlignment"}},
-            {"updateBorders": {"range": rng(1, LAST_ROW, 0, 8), "innerHorizontal": line, "bottom": line}},
-            {"setBasicFilter": {"filter": {"range": rng(0, LAST_ROW, 0, 8)}}},
+            {"updateBorders": {"range": rng(1, LAST_ROW, 0, NVIS), "innerHorizontal": line, "bottom": line}},
+            {"setBasicFilter": {"filter": {"range": rng(0, LAST_ROW, 0, NVIS)}}},
             {"setDataValidation": {
                 "range": rng(1, LAST_ROW, 7, 8),
                 "rule": {"condition": {"type": "ONE_OF_LIST",
                                        "values": [{"userEnteredValue": s} for s in config.STATUSES]},
                          "showCustomUi": True, "strict": True}}},
+            # yardımcı sütunlar (J..M) gizli
+            {"updateDimensionProperties": {
+                "range": {"sheetId": gid, "dimension": "COLUMNS", "startIndex": NVIS, "endIndex": NCOL},
+                "properties": {"hiddenByUser": True}, "fields": "hiddenByUser"}},
         ]
-        for c, px in enumerate([230, 270, 150, 130, 300, 110, 110, 110]):
+        for c, px in enumerate([230, 270, 150, 130, 300, 110, 110, 110, 200]):
             reqs.append(width(c, px))
         for text, color in status_rules:
             reqs.append({"addConditionalFormatRule": {"index": 0, "rule": {
@@ -206,28 +237,48 @@ class Google:
                     "format": {"backgroundColor": _rgb(color)}}}}})
         return reqs
 
+    @_locked
     def apply_theme(self) -> None:
-        """Var olan tabloya temayı uygular ve satırları ana türe göre yeniden renklendirir."""
+        """Var olan tabloya temayı, 9. sütunu ve yardımcı sütunları uygular; satırları yeniden renklendirir."""
         sid, gid = self.ensure_sheet()
         svc = self.sheets.spreadsheets()
-        svc.values().update(spreadsheetId=sid, range=f"{config.SHEET_TAB}!A1:H1", valueInputOption="RAW",
+        tab = config.SHEET_TAB
+        # önce ızgarayı genişlet (yeni sütunlara yazabilmek için)
+        svc.batchUpdate(spreadsheetId=sid, body={"requests": [{"updateSheetProperties": {"properties": {
+            "sheetId": gid, "gridProperties": {"columnCount": NCOL}}, "fields": "gridProperties.columnCount"}}]}).execute()
+        svc.values().update(spreadsheetId=sid, range=f"{tab}!A1:{_col(NVIS - 1)}1", valueInputOption="RAW",
                             body={"values": [config.HEADERS]}).execute()
         cfs = svc.get(spreadsheetId=sid, fields="sheets(conditionalFormats)").execute()["sheets"][0].get(
             "conditionalFormats", [])
         reqs = [{"deleteConditionalFormatRule": {"sheetId": gid, "index": i}} for i in range(len(cfs) - 1, -1, -1)]
         reqs += self._layout(gid)
         self.state.data["genre_colors"] = {}
-        rows = svc.values().get(spreadsheetId=sid, range=f"{config.SHEET_TAB}!A2:H{LAST_ROW}").execute().get("values", [])
+        rows = svc.values().get(spreadsheetId=sid, range=f"{tab}!A2:{_col(NCOL - 1)}{LAST_ROW}").execute().get("values", [])
+        fcol = svc.values().get(spreadsheetId=sid, range=f"{tab}!F2:F{LAST_ROW}",
+                                valueRenderOption="FORMULA").execute().get("values", [])
         from .models import broad_genre
-        color = None
+        color, helper = None, []
+        song = genre = country = ""
         for i, r in enumerate(rows):
-            if len(r) > 1 and r[1]:  # şarkı satırı
-                color = self._genre_color(broad_genre(r[0].split("•")[0].strip()))
+            r = r + [""] * (NCOL - len(r))
+            if r[1]:  # şarkı satırı
+                parts = [p.strip() for p in r[0].lstrip("'").split("•")]
+                song, genre, country = r[1], broad_genre(parts[0]), (parts[2] if len(parts) > 2 else "")
+                color = self._genre_color(genre)
                 reqs += self._fmt_row(gid, i + 1, color, True)
-            elif any(r) and color:  # crop satırı
+                helper.append((i + 2, [song, genre, country, ""]))
+            elif any(r[:NVIS]) and color:  # crop satırı
                 reqs += self._fmt_row(gid, i + 1, self._tint(color), False)
+                formula = (fcol[i][0] if i < len(fcol) and fcol[i] else "")
+                m = re.search(r'HYPERLINK\("([^"]+)"', formula)
+                helper.append((i + 2, [song, genre, country, m.group(1) if m else ""]))
         svc.batchUpdate(spreadsheetId=sid, body={"requests": reqs}).execute()
+        if helper:
+            svc.values().batchUpdate(spreadsheetId=sid, body={"valueInputOption": "RAW", "data": [
+                {"range": f"{tab}!{_col(NVIS)}{row}:{_col(NCOL - 1)}{row}", "values": [vals]} for row, vals in helper
+            ]}).execute()
         self.state.save()
+        self.ensure_stats()
 
     @staticmethod
     def _fmt_row(gid: int, r: int, bg: str, bold: bool) -> list[dict]:
@@ -237,13 +288,13 @@ class Google:
                                    "cell": {"userEnteredFormat": fmt}, "fields": fields}}
         text = {"fontFamily": FONT, "fontSize": 10, "bold": bold, "foregroundColor": _rgb(INK)}
         link = {"fontFamily": FONT, "fontSize": 10, "bold": bold, "foregroundColor": _rgb(ACCENT)}
-        return [rc(0, 8, {"backgroundColor": _rgb(bg), "textFormat": text},
+        return [rc(0, NVIS, {"backgroundColor": _rgb(bg), "textFormat": text},
                    "userEnteredFormat(backgroundColor,textFormat)"),
                 rc(5, 7, {"textFormat": link}, "userEnteredFormat.textFormat")]
 
     # --- Şarkı bazlı gruplu satırlar -----------------------------------------
-    # Şarkı satırı: Kategori | Sanatçı - Şarkı | "N crop" | | | | 🎵 Tamamı | (boş)
-    # Crop satırı : (boş)    | (boş)           | Bölüm    | Süre | Vibe | ▶ Chop Çal | | Durum
+    # Şarkı satırı: Kategori | Sanatçı - Şarkı | "N crop" | | | | 🎵 Tamamı | | | (gizli: şarkı, tür, ülke)
+    # Crop satırı : (boş)    | (boş)           | Bölüm    | Süre | Vibe | ▶ Chop Çal | | Durum | Proje | (gizli: ..., chop URL)
     # Crop satırları şarkı satırının altında katlanabilir grup olarak durur.
     def _genre_color(self, genre: str) -> str:
         colors = self.state.data["genre_colors"]
@@ -256,16 +307,14 @@ class Google:
         c = _rgb(hex_color)
         return "#%02X%02X%02X" % tuple(int((v + (1 - v) * amount) * 255) for v in (c["red"], c["green"], c["blue"]))
 
+    @_locked
     def add_crop(self, sample: Sample, chop_link: str, full_link: str) -> str:
         sid, gid = self.ensure_sheet()
         tab = config.SHEET_TAB
+        last = _col(NCOL - 1)
 
         def text(v: str) -> str:  # formül enjeksiyonunu engelle
             return "'" + v if v[:1] in "=+-@" else v
-
-        def rng(r0, r1):
-            return {"sheetId": gid, "startRowIndex": r0, "endRowIndex": r1,
-                    "startColumnIndex": 0, "endColumnIndex": 8}
 
         def fmt(r, bg, bold):
             return self._fmt_row(gid, r, bg, bold)
@@ -278,18 +327,19 @@ class Google:
 
         base = self._genre_color(sample.main_genre)
         parent_bg, child_bg = base, self._tint(base)
-        child = ["", "", text(sample.section), sample.duration_text, text(sample.vibe),
-                 f'=HYPERLINK("{chop_link}","▶ Chop Çal")', "", "Yeni"]
-        parent = [text(sample.category), text(sample.song_label), "1 crop", "", "", "",
-                  f'=HYPERLINK("{full_link}","🎵 Tamamı")', ""]
+        song, genre, country = sample.song_label, sample.main_genre, sample.country
+        child = ["", "", text(sample.section), sample.duration_text, text(sample.vibe_text),
+                 f'=HYPERLINK("{chop_link}","▶ Chop Çal")', "", "Yeni", "", song, genre, country, chop_link]
+        parent = [text(sample.category), text(song), "1 crop", "", "", "",
+                  f'=HYPERLINK("{full_link}","🎵 Tamamı")', "", "", song, genre, country, ""]
 
         svc = self.sheets.spreadsheets()
-        rows = svc.values().get(spreadsheetId=sid, range=f"{tab}!A2:H{LAST_ROW}").execute().get("values", [])
+        rows = svc.values().get(spreadsheetId=sid, range=f"{tab}!A2:{last}{LAST_ROW}").execute().get("values", [])
         p = next((i for i, r in enumerate(rows) if len(r) > 1 and r[1] == sample.song_label), None)
 
         if p is None:  # yeni şarkı: sona ekle
             top = 1 + len(rows)  # ilk boş satırın 0-tabanlı indeksi
-            svc.values().update(spreadsheetId=sid, range=f"{tab}!A{top + 1}:H{top + 2}",
+            svc.values().update(spreadsheetId=sid, range=f"{tab}!A{top + 1}:{last}{top + 2}",
                                 valueInputOption="USER_ENTERED", body={"values": [parent, child]}).execute()
             reqs = fmt(top, parent_bg, True) + fmt(top + 1, child_bg, False) + group(top + 1, top + 2)
         else:  # mevcut şarkıya crop ekle
@@ -307,7 +357,7 @@ class Google:
                 "sheetId": gid, "dimension": "ROWS", "startIndex": new_idx, "endIndex": new_idx + 1},
                 "inheritFromBefore": True}})
             svc.batchUpdate(spreadsheetId=sid, body={"requests": pre}).execute()
-            svc.values().update(spreadsheetId=sid, range=f"{tab}!A{new_idx + 1}:H{new_idx + 1}",
+            svc.values().update(spreadsheetId=sid, range=f"{tab}!A{new_idx + 1}:{last}{new_idx + 1}",
                                 valueInputOption="USER_ENTERED", body={"values": [child]}).execute()
             svc.values().update(spreadsheetId=sid, range=f"{tab}!C{parent_idx + 1}",
                                 valueInputOption="RAW", body={"values": [[f"{n + 1} crop"]]}).execute()
@@ -316,3 +366,129 @@ class Google:
         svc.batchUpdate(spreadsheetId=sid, body={"requests": reqs}).execute()
         self.state.save()
         return self.state.data["sheet_url"]
+
+    # ------------------------------------------------------------ Kütüphane
+    @_locked
+    def read_library(self) -> list[dict]:
+        """Tablodaki tüm crop'lar (uygulama içi kütüphane için)."""
+        sid, _ = self.ensure_sheet()
+        rows = self.sheets.spreadsheets().values().get(
+            spreadsheetId=sid, range=f"{config.SHEET_TAB}!A2:{_col(NCOL - 1)}{LAST_ROW}").execute().get("values", [])
+        out, cat, song = [], "", ""
+        for i, r in enumerate(rows):
+            r = r + [""] * (NCOL - len(r))
+            if r[1]:
+                cat, song = r[0], r[1]
+                continue
+            if not (r[2] or r[3]):
+                continue
+            out.append(dict(row=i + 2, category=cat, song=r[9] or song, section=r[2], duration=r[3], vibe=r[4],
+                            status=r[7], project=r[8], genre=r[10], country=r[11], url=r[12]))
+        return out
+
+    @_locked
+    def update_crop(self, song: str, section: str, duration: str,
+                    status: str | None = None, project: str | None = None) -> bool:
+        """Crop satırını (şarkı+bölüm+süre ile) bulup Durum/Proje hücrelerini günceller."""
+        sid, _ = self.ensure_sheet()
+        tab = config.SHEET_TAB
+        svc = self.sheets.spreadsheets().values()
+        rows = svc.get(spreadsheetId=sid, range=f"{tab}!A2:{_col(NCOL - 1)}{LAST_ROW}").execute().get("values", [])
+        cur = ""
+        for i, r in enumerate(rows):
+            r = r + [""] * (NCOL - len(r))
+            if r[1]:
+                cur = r[1]
+                continue
+            if (r[9] or cur) == song and r[2] == section and r[3] == duration:
+                data = []
+                if status is not None:
+                    data.append({"range": f"{tab}!H{i + 2}", "values": [[status]]})
+                if project is not None:
+                    data.append({"range": f"{tab}!I{i + 2}", "values": [[project]]})
+                if data:
+                    svc.batchUpdate(spreadsheetId=sid, body={"valueInputOption": "RAW", "data": data}).execute()
+                return True
+        return False
+
+    # ----------------------------------------------------------- İstatistik
+    @_locked
+    def ensure_stats(self) -> int:
+        """'İstatistik' sekmesini (canlı formüllerle) oluşturur/günceller."""
+        sid, _ = self.ensure_sheet()
+        svc = self.sheets.spreadsheets()
+        meta = svc.get(spreadsheetId=sid, fields="sheets(properties(sheetId,title))").execute()
+        gid = next((s["properties"]["sheetId"] for s in meta["sheets"]
+                    if s["properties"]["title"] == config.STATS_TAB), None)
+        if gid is None:
+            res = svc.batchUpdate(spreadsheetId=sid, body={"requests": [{"addSheet": {"properties": {
+                "title": config.STATS_TAB, "index": 1,
+                "gridProperties": {"rowCount": 60, "columnCount": 9, "hideGridlines": True}}}}]}).execute()
+            gid = res["replies"][0]["addSheet"]["properties"]["sheetId"]
+        S = config.SHEET_TAB
+        H = f"{S}!H2:H"
+        idx = f'MOD(TODAY(),COUNTIF({H},"Yeni"))+1'
+        pick = lambda col: f'=IFERROR(INDEX(FILTER({S}!{col}2:{col},{H}="Yeni"),{idx}),"—")'
+        q = lambda text: f'=IFERROR(QUERY({S}!A2:M,"{text}",0),"—")'
+        cells = {
+            "A1": "SAMPLE VAULT · İSTATİSTİK  統計",
+            "A3": "ÖZET  概要", "D3": "ANA TÜR · şarkı  分類", "G3": "ÜLKE · şarkı  国",
+            "A4": "Şarkı", "B4": f"=COUNTA({S}!B2:B)",
+            "A5": "Crop", "B5": f"=COUNTA({H})",
+            "A6": "Yeni", "B6": f'=COUNTIF({H},"Yeni")',
+            "A7": "Kullanıldı", "B7": f'=COUNTIF({H},"Kullanıldı")',
+            "A8": "Favori", "B8": f'=COUNTIF({H},"Favori")',
+            "A9": "Kullanım oranı", "B9": "=IFERROR(B7/B5,0)",
+            "D4": q("select K, count(B) where B is not null and K is not null group by K order by count(B) desc "
+                    "label K 'Tür', count(B) 'Şarkı'"),
+            "G4": q("select L, count(B) where B is not null and L is not null group by L order by count(B) desc "
+                    "label L 'Ülke', count(B) 'Şarkı'"),
+            "A12": "BUGÜNÜN SAMPLE'I  今日",
+            "A13": "Şarkı", "B13": pick("J"), "A14": "Bölüm", "B14": pick("C"), "A15": "Süre", "B15": pick("D"),
+            "A16": "Dinle", "B16": f'=IFERROR(HYPERLINK(INDEX(FILTER({S}!M2:M,{H}="Yeni"),{idx}),"▶ Çal"),"—")',
+            "A19": "EN ÇOK CROP  多", "D19": "EN ÇOK KULLANILAN  使用", "G19": "FAVORİLER  愛",
+            "A20": q("select J, count(H) where H is not null group by J order by count(H) desc limit 5 "
+                     "label J 'Şarkı', count(H) 'Crop'"),
+            "D20": q("select J, count(H) where H = 'Kullanıldı' group by J order by count(H) desc limit 5 "
+                     "label J 'Şarkı', count(H) 'Kullanıldı'"),
+            "G20": q("select J, C, D where H = 'Favori' limit 10 label J 'Şarkı', C 'Bölüm', D 'Süre'"),
+            "A29": "PROJELER  案件",
+            "A30": q("select I, count(H) where I is not null group by I order by count(H) desc limit 10 "
+                     "label I 'Proje', count(H) 'Sample'"),
+        }
+        svc.values().batchUpdate(spreadsheetId=sid, body={"valueInputOption": "USER_ENTERED", "data": [
+            {"range": f"{config.STATS_TAB}!{a1}", "values": [[v]]} for a1, v in cells.items()]}).execute()
+
+        def rng(r0, r1, c0, c1):
+            return {"sheetId": gid, "startRowIndex": r0, "endRowIndex": r1, "startColumnIndex": c0, "endColumnIndex": c1}
+
+        base = {"backgroundColor": _rgb(BG), "verticalAlignment": "MIDDLE",
+                "textFormat": {"fontFamily": FONT, "fontSize": 10, "foregroundColor": _rgb(INK)}}
+        sec = {"backgroundColor": _rgb(INK), "textFormat": {"fontFamily": FONT, "fontSize": 10, "bold": True,
+                                                              "foregroundColor": _rgb(BG)}}
+        reqs = [
+            {"repeatCell": {"range": rng(0, 60, 0, 9), "cell": {"userEnteredFormat": base},
+                            "fields": "userEnteredFormat(backgroundColor,verticalAlignment,textFormat)"}},
+            {"repeatCell": {"range": rng(0, 1, 0, 9), "cell": {"userEnteredFormat": {"textFormat": {
+                "fontFamily": FONT, "fontSize": 14, "bold": True, "foregroundColor": _rgb(INK)}}},
+                "fields": "userEnteredFormat.textFormat"}},
+            {"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "ROWS", "startIndex": 0,
+                                                     "endIndex": 1}, "properties": {"pixelSize": 44}, "fields": "pixelSize"}},
+            {"repeatCell": {"range": rng(8, 9, 1, 2), "cell": {"userEnteredFormat": {
+                "numberFormat": {"type": "PERCENT", "pattern": "0%"}}}, "fields": "userEnteredFormat.numberFormat"}},
+            {"repeatCell": {"range": rng(3, 9, 1, 2), "cell": {"userEnteredFormat": {"horizontalAlignment": "RIGHT"}},
+                            "fields": "userEnteredFormat.horizontalAlignment"}},
+            {"repeatCell": {"range": rng(15, 16, 1, 2), "cell": {"userEnteredFormat": {"textFormat": {
+                "fontFamily": FONT, "fontSize": 10, "foregroundColor": _rgb(ACCENT)}}},
+                "fields": "userEnteredFormat.textFormat"}},
+        ]
+        for r, c0, c1 in ((2, 0, 2), (2, 3, 5), (2, 6, 8), (11, 0, 2), (18, 0, 2), (18, 3, 5), (18, 6, 9), (28, 0, 3)):
+            reqs.append({"repeatCell": {"range": rng(r, r + 1, c0, c1), "cell": {"userEnteredFormat": sec},
+                                        "fields": "userEnteredFormat(backgroundColor,textFormat)"}})
+        for c, px in enumerate([220, 130, 24, 220, 130, 24, 220, 130, 110]):
+            reqs.append({"updateDimensionProperties": {"range": {"sheetId": gid, "dimension": "COLUMNS",
+                         "startIndex": c, "endIndex": c + 1}, "properties": {"pixelSize": px}, "fields": "pixelSize"}})
+        svc.batchUpdate(spreadsheetId=sid, body={"requests": reqs}).execute()
+        self.state.data["stats_gid"] = gid
+        self.state.save()
+        return gid

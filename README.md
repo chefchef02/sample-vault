@@ -9,6 +9,13 @@ Kodla devam etmek (Codex / Antigravity / Claude Code) için `AGENTS.md` dosyası
 
 `python run.py` → JSON yapıştır → indir, kes, kategorile, Drive'a yükle, Sheets'e işle.
 
+## Özellikler
+- **Kesim Stüdyosu:** linki yapıştır → *DİNLE & İŞARETLE*. Dalga formunu dinleyerek `I` (başlangıç) / `O` (bitiş) ile
+  işaretle, `Enter` ile crop ekle. Sürükleyerek bölge seç, tekerlekle yakınlaştır, döngüyle dinle.
+- **BPM ve ton:** her crop'ın tempo/tonu dosya adına ve tablodaki Vibe/Not alanına yazılır (`92 BPM · Am`, yaklaşık tahmin).
+- **Kütüphane:** tüm crop'ları ara, çift tıkla dinle, Yeni/Kullanıldı/Favori durumunu ve **proje adını** uygulamadan değiştir.
+- **İstatistik sekmesi:** tabloda canlı özet, türe/ülkeye göre sayılar, en çok kullanılanlar, "bugünün sample'ı".
+
 ## Masaüstü uygulaması
 Masaüstündeki **Sample Vault** simgesine çift tıkla (ya da `pythonw app.py`). Link + crop'ları yaz, **Başlat**.
 `＋ Crop Ekle` ile aynı şarkıdan istediğin kadar crop ekle; şarkı bir kez iner, hepsi kesilir/yüklenir/tabloya işlenir.

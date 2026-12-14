@@ -96,6 +96,9 @@ class Sample:
     vibe: str = ""
     country: str = ""
     url: str = ""
+    bpm: int | None = None
+    key: str = ""
+    src_cache: str = ""  # Kesim Stüdyosu'nda önceden indirilmiş kaynak dosya (varsa tekrar indirilmez)
 
     REQUIRED = ("artist", "title", "year", "genre", "section", "start", "end")
 
@@ -123,6 +126,7 @@ class Sample:
             vibe=str(d.get("vibe") or "").strip(),
             country=str(d.get("country") or "").strip(),
             url=str(d.get("url") or "").strip(),
+            src_cache=str(d.get("src_cache") or "").strip(),
         )
         if not folder_name(s.genre) or re.match(r"(?i)https?:|www\.", s.genre):
             raise ValueError("Geçersiz tür (link olamaz; örn: Jazz Fusion).")
@@ -170,9 +174,21 @@ class Sample:
     def full_key(self) -> str:
         return f"{self.artist}|{self.title}|{self.year}".lower()
 
+    @property
+    def tag(self) -> str:
+        """'92bpm Am' (analiz yoksa boş)."""
+        return " ".join(p for p in (f"{self.bpm}bpm" if self.bpm else "", self.key) if p)
+
+    @property
+    def vibe_text(self) -> str:
+        """Tablodaki Vibe/Not alanı: kullanıcının notu + analiz etiketi."""
+        tag = f"{self.bpm} BPM · {self.key}" if self.bpm and self.key else (f"{self.bpm} BPM" if self.bpm else self.key)
+        return " · ".join(p for p in (self.vibe, tag) if p)
+
     def chop_name(self, ext: str) -> str:
         span = f"{fmt_time(self.start, '.', '_')}-{fmt_time(self.end, '.', '_')}"
-        return f"{self.track} [{self.section} {span}].{ext}"
+        suffix = f" · {self.tag}" if self.tag else ""
+        return f"{self.track} [{self.section} {span}{suffix}].{ext}"
 
     def full_name(self, ext: str) -> str:
         return f"{self.track} ({self.year}).{ext}"

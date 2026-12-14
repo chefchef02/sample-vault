@@ -107,6 +107,13 @@ class App(tk.Tk):
         self.log_lines: list[tuple[str, str | None]] = []
         self.conn_text, self.status_text = "google …", "hazır  ·  Ctrl+Enter"
         self.update_ready = ""
+        self.player = None            # ses çalar (miniaudio) — ilk kullanımda oluşturulur
+        self.player_owner = None      # çaları şu an hangi pencere kullanıyor
+        self.resolved: dict[str, str] = {}    # girilen link -> gerçek (YouTube) link
+        self.src_cache: dict[str, str] = {}   # link -> Kesim Stüdyosu'nun indirdiği dosya
+        self.windows: list = []       # açık Stüdyo/Kütüphane pencereleri (tema değişince yenilenir)
+        self.studio = self.library = None
+        self.P = P
         self.last_fetched = ""
         self._debounce = None
         self.v = {k: tk.StringVar() for k in ("url", "artist", "title", "year", "genre", "country")}
@@ -190,6 +197,7 @@ class App(tk.Tk):
         self.conn.pack(side="left")
         self.conn.bind("<Button-1>", lambda _e: self.reconnect())
         self.conn.config(cursor="hand2")
+        self.btn(row2, "KÜTÜPHANE", self.open_library).pack(side="left", padx=(0, 8))
         self.btn(row2, "KLASÖR ↗", self.open_folder).pack(side="left", padx=(0, 8))
         self.btn(row2, "LİSTE ↗", self.open_sheet).pack(side="left")
         self.rule(root, pady=(16, 0))
@@ -200,6 +208,7 @@ class App(tk.Tk):
         urlrow.pack(fill="x")
         self.entry(urlrow, 60, self.v["url"]).pack(side="left", fill="x", expand=True, ipady=7)
         self.btn(urlrow, "BİLGİ GETİR", self.fetch_meta).pack(side="left", padx=(8, 0))
+        self.btn(urlrow, "DİNLE & İŞARETLE ▶", self.open_studio, primary=True).pack(side="left", padx=(8, 0))
 
         # 02 Bilgi
         self.section(root, "02", "BİLGİ", "情報")
@@ -281,7 +290,8 @@ class App(tk.Tk):
         save_theme(key)
         saved = [r.values() for r in self.rows]
         for w in self.winfo_children():
-            w.destroy()
+            if not isinstance(w, tk.Toplevel):
+                w.destroy()
         self.rows = []
         self.configure(bg=P["bg"])
         self._build()
@@ -295,6 +305,11 @@ class App(tk.Tk):
             self.go.config(state="disabled", text="ÇALIŞIYOR …")
         self._update_target()
         self._titlebar()
+        for w in list(self.windows):
+            try:
+                w.rebuild()
+            except tk.TclError:
+                self.windows.remove(w)
 
     def _titlebar(self):
         """Windows 11: başlık çubuğunu temaya uydur (koyu mod + renk)."""
@@ -399,6 +414,60 @@ class App(tk.Tk):
     def say(self, msg):  # thread'lerden güvenli log
         self.q.put(("log", msg))
 
+    # ------------------------------------------------------ Stüdyo / Kütüphane
+    def get_player(self):
+        if self.player is None:
+            try:
+                from samplevault.player import Player
+                self.player = Player()
+            except Exception:  # noqa: BLE001
+                messagebox.showinfo("Ses motoru yok", "Bu özellik için Sample Vault'un güncel kurulum dosyası gerekli "
+                                    "(sesi çalan bileşen bu sürümde yok).\n\nİndir: "
+                                    "https://chefchef02.github.io/sample-vault/")
+                return None
+        return self.player
+
+    def open_studio(self):
+        url = self.v["url"].get().strip()
+        if not url.startswith("http"):
+            messagebox.showwarning("Link", "Önce YouTube linkini yapıştır.")
+            return
+        if self.studio is not None and self.studio.winfo_exists():
+            self.studio.lift()
+            return
+        if self.get_player() is None:
+            return
+        from samplevault.studio import Studio
+        self.studio = Studio(self, url)
+        self.windows.append(self.studio)
+
+    def open_library(self):
+        if self.library is not None and self.library.winfo_exists():
+            self.library.lift()
+            return
+        from samplevault.studio import Library
+        self.library = Library(self)
+        self.windows.append(self.library)
+
+    def add_crop_values(self, start: str, end: str):
+        row = next((r for r in self.rows if not r.start.get().strip() and not r.end.get().strip()), None)
+        if row is None:
+            row = self.add_row()
+        row.start.set(start)
+        row.end.set(end)
+
+    def crop_ranges(self):
+        from samplevault.models import parse_time
+        out = []
+        for r in self.rows:
+            try:
+                a, b = parse_time(norm_time(r.start.get())), parse_time(norm_time(r.end.get()))
+                if b > a:
+                    out.append((a, b))
+            except ValueError:
+                pass
+        return out
+
     def open_folder(self):
         config.VAULT.mkdir(parents=True, exist_ok=True)
         os.startfile(str(config.VAULT))
@@ -413,6 +482,10 @@ class App(tk.Tk):
 
     # ---------------------------------------------------------------- backend
     def _init_backend(self):
+        try:
+            media.cleanup_cache()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self._connect()
         finally:
@@ -487,6 +560,7 @@ class App(tk.Tk):
         def work():
             try:
                 m = media.fetch_meta(url)
+                self.resolved[url] = m.get("resolved_url") or url
                 self.q.put(("meta", {"artist": m["artist"], "title": m["title"], "year": str(m["year"] or ""),
                                      "genre": m["genre"], "country": m["country"]}))
             except Exception as e:  # noqa: BLE001
@@ -521,9 +595,11 @@ class App(tk.Tk):
     def _work(self, url, meta, crops):
         ok, errors = 0, []
         try:
+            src_url = self.resolved.get(url) or media.resolve_url(url)[0]
+            self.resolved[url] = src_url
             if not all(meta[k] for k in ("artist", "title", "year", "genre")):
                 self.say("Video bilgileri okunuyor…")
-                m = media.fetch_meta(url)
+                m = media.fetch_meta(src_url)
                 for k in ("artist", "title", "genre", "country"):
                     meta[k] = meta[k] or m[k]
                 meta["year"] = meta["year"] or str(m["year"] or "")
@@ -534,8 +610,9 @@ class App(tk.Tk):
             samples = []
             for i, (s, e, section, vibe) in enumerate(crops, 1):
                 samples.append(Sample.from_dict({
-                    "url": url, "artist": clean(meta["artist"]), "title": clean(meta["title"]),
+                    "url": src_url, "artist": clean(meta["artist"]), "title": clean(meta["title"]),
                     "year": meta["year"], "genre": meta["genre"], "country": meta["country"],
+                    "src_cache": self.src_cache.get(url, ""),
                     "start": norm_time(s), "end": norm_time(e),
                     "section": section or f"Chop {i}", "vibe": vibe,
                 }))

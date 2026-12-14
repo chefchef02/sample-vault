@@ -104,12 +104,48 @@ def guess_genre_country(strong: str, weak: str = "") -> tuple[str, str]:
     return find_genre(strong) or find_genre(weak), find_country(strong) or find_country(weak)
 
 
+NET = {"socket_timeout": 15, "retries": 2, "extractor_retries": 1, "fragment_retries": 2}
+
+
+def resolve_url(url: str) -> tuple[str, str]:
+    """Doğrudan indirilemeyen sayfaları (örn. Samplette) YouTube'da arayıp gerçek videoya çevirir.
+    Dönüş: (kullanılacak url, kullanıcıya not). Diğer linkler olduğu gibi döner."""
+    import html as _html
+    import re
+    import urllib.request
+    from urllib.parse import urlparse
+
+    host = (urlparse(url).hostname or "").lower()
+    if not host.endswith("samplette.io"):
+        return url, ""
+    req = urllib.request.Request(url, headers={"User-Agent": "Mozilla/5.0"})
+    page = urllib.request.urlopen(req, timeout=15).read().decode("utf-8", "replace")
+    m = re.search(r"<title>(.*?)</title>", page, re.S)
+    title = re.sub(r"\s*\(\d+\)\s*$", "", _html.unescape(m.group(1)).strip()) if m else ""
+    if not title:
+        raise RuntimeError("Samplette sayfasından şarkı adı okunamadı. Şarkının YouTube linkini yapıştır.")
+    import yt_dlp
+    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noprogress": True, **NET}
+    with yt_dlp.YoutubeDL(opts) as ydl:
+        info = ydl.extract_info(f"ytsearch1:{title}", download=False)
+    e = next((x for x in (info or {}).get("entries", []) if x), None)
+    if not e:
+        raise RuntimeError(f"YouTube'da '{title}' bulunamadı. Şarkının YouTube linkini yapıştır.")
+    note = (f"Samplette sayfası algılandı → YouTube'da arandı: “{e.get('title')}”. "
+            "Yanlış versiyonsa doğru YouTube linkini yapıştır.")
+    return e["webpage_url"], note
+
+
 def fetch_meta(url: str) -> dict:
     """Videoyu indirmeden bilgilerini okur ve artist/title/year tahmini döner."""
     import re
     import yt_dlp
 
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True}
+    try:
+        url, _note = resolve_url(url)
+    except Exception:  # noqa: BLE001 - çözülemezse linkle devam et
+        pass
+    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True, **NET}
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if info and "entries" in info:
@@ -151,7 +187,8 @@ def fetch_meta(url: str) -> dict:
         genre = str(info["genre"]).split(",")[0].strip()
     return {"artist": artist.strip(), "title": title.strip() or raw_title,
             "year": int(year or 0), "duration": info.get("duration") or 0,
-            "video_title": info.get("title") or "", "genre": genre, "country": country}
+            "video_title": info.get("title") or "", "genre": genre, "country": country,
+            "resolved_url": url}
 
 
 def download(sample: Sample, workdir: Path) -> tuple[Path, str]:
@@ -159,6 +196,11 @@ def download(sample: Sample, workdir: Path) -> tuple[Path, str]:
     Dönüş: (ham ses dosyası, bulunan video başlığı)."""
     import yt_dlp
 
+    if sample.src_cache and Path(sample.src_cache).exists():
+        import shutil as _sh
+        dst = workdir / ("src" + Path(sample.src_cache).suffix)
+        _sh.copy2(sample.src_cache, dst)
+        return dst, "önbellekten (Kesim Stüdyosu)"
     query = sample.url or f"ytsearch1:{sample.artist} - {sample.title}"
     opts = {
         "format": "bestaudio/best",
@@ -167,6 +209,7 @@ def download(sample: Sample, workdir: Path) -> tuple[Path, str]:
         "quiet": True,
         "no_warnings": True,
         "noprogress": True,
+        **NET,
     }
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(query, download=True)
@@ -202,3 +245,43 @@ def to_mp3(src: Path, dst: Path, tags: dict[str, str] | None = None) -> None:
     for k, v in (tags or {}).items():
         cmd += ["-metadata", f"{k}={v}"]
     _run(cmd + [str(dst)])
+
+
+def download_to_cache(url: str, log=lambda _m: None) -> tuple[Path, dict]:
+    """Kesim Stüdyosu için şarkıyı önbelleğe indirir (aynı video bir kez iner)."""
+    import time
+
+    import yt_dlp
+    from . import config
+
+    config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
+    base = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, **NET}
+    with yt_dlp.YoutubeDL({**base, "skip_download": True}) as ydl:
+        info = ydl.extract_info(url, download=False)
+        if info and "entries" in info:
+            info = next(e for e in info["entries"] if e)
+    vid = info["id"]
+    hit = next((p for p in config.CACHE_DIR.glob(f"{vid}.*") if p.suffix not in (".part", ".ytdl")), None)
+    if hit is None:
+        log("Şarkı indiriliyor…")
+        opts = {**base, "format": "bestaudio/best", "outtmpl": str(config.CACHE_DIR / "%(id)s.%(ext)s")}
+        with yt_dlp.YoutubeDL(opts) as ydl:
+            ydl.download([url])
+        hit = next(p for p in config.CACHE_DIR.glob(f"{vid}.*") if p.suffix not in (".part", ".ytdl"))
+    hit.touch()
+    return hit, info
+
+
+def cleanup_cache(days: int = 7) -> None:
+    import time
+
+    from . import config
+    if not config.CACHE_DIR.exists():
+        return
+    limit = time.time() - days * 86400
+    for p in config.CACHE_DIR.iterdir():
+        try:
+            if p.is_file() and p.stat().st_mtime < limit:
+                p.unlink()
+        except OSError:
+            pass

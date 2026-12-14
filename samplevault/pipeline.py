@@ -26,6 +26,15 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
     dur = media.probe_duration(sample.full_wav)
     if dur and sample.end > dur + 0.05:
         raise ValueError(f"Bitiş ({sample.end:.1f}s) şarkı süresini ({dur:.1f}s) aşıyor.")
+    try:  # tempo/ton etiketi (numpy yoksa ya da analiz başarısızsa sessizce atlanır)
+        from . import analysis
+        log("Tempo ve ton analiz ediliyor…")
+        bpm, key = analysis.tag_for_crop(sample.full_wav, sample.start, sample.end)
+        sample.bpm, sample.key = bpm, key or ""
+        if sample.tag:
+            log(f"→ {sample.tag}")
+    except Exception:  # noqa: BLE001
+        pass
     log("Kesiliyor (WAV 24-bit + MP3 320k)…")
     media.cut_wav(sample.full_wav, sample.chop_wav, sample.start, sample.end)
     media.to_mp3(sample.chop_wav, sample.chop_mp3,

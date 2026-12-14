@@ -25,8 +25,10 @@ SHEET_TAB = "Samples"
 STATUSES = ["Yeni", "Kullanıldı", "Favori"]
 HEADERS = [
     "Kategori 分類", "Sanatçı & Şarkı 曲", "Chop Bölümü 区間", "Süre 時間",
-    "Vibe / Not 感", "Chop Dinle 再生", "Tam Şarkı 全曲", "Durum 状態",
+    "Vibe / Not 感", "Chop Dinle 再生", "Tam Şarkı 全曲", "Durum 状態", "Proje 案件",
 ]
+STATS_TAB = "İstatistik 統計"
+CACHE_DIR = CONFIG_DIR / "cache"  # Kesim Stüdyosu için indirilen şarkılar (7 gün sonra silinir)
 
 
 def credentials_file() -> Path | None:

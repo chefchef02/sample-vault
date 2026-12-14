@@ -19,7 +19,7 @@ $pyi = @(
   "--icon", "$root\assets\icon.ico",
   "--add-data", "$root\build\app_code;app_code",
   "--add-data", "$root\client.json;.",
-  "--collect-all", "googleapiclient", "--collect-all", "google_auth_oauthlib", "--collect-all", "yt_dlp",
+  "--collect-all", "googleapiclient", "--collect-all", "google_auth_oauthlib", "--collect-all", "yt_dlp", "--collect-all", "miniaudio",
   "--distpath", "$root\build\pyi", "--workpath", "$root\build\work", "--specpath", "$root\build",
   "$root\launcher.py"
 )

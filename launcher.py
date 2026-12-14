@@ -13,6 +13,9 @@ if False:  # PyInstaller'ın bağımlılıkları pakete almasını sağlar (hiç
     import google.auth.transport.requests, google.oauth2.credentials  # noqa: E401,F401
     import google_auth_oauthlib.flow, googleapiclient.discovery, googleapiclient.http  # noqa: E401,F401
     import yt_dlp  # noqa: F401
+    import numpy, miniaudio  # noqa: E401,F401  (Kesim Stüdyosu / BPM analizi)
+    import tkinter.ttk, subprocess, webbrowser, hashlib, zipfile, urllib.request, urllib.parse  # noqa: E401,F401
+    import wave, functools, tempfile, shutil, dataclasses  # noqa: E401,F401
 
 CONFIG_DIR = Path(os.environ.get("SAMPLE_VAULT_CONFIG", Path.home() / ".sample_vault"))
 UPDATES = CONFIG_DIR / "updates"
@@ -46,8 +49,42 @@ def main() -> None:
         pass
     sys.path.insert(0, str(code))
     os.chdir(code)
+    if "--selftest" in sys.argv:
+        return selftest()
     import app  # noqa: E402
     app.main()
+
+
+def selftest() -> None:
+    """Paketin sağlam olduğunu kontrol eder (SV_SELFTEST_OUT dosyasına yazar). Geliştirici/CI içindir."""
+    import tempfile
+    import traceback
+    out = Path(os.environ.get("SV_SELFTEST_OUT", Path(tempfile.gettempdir()) / "sv_selftest.txt"))
+    lines: list[str] = []
+    try:
+        import app  # noqa: F401
+        import miniaudio
+        import numpy as np
+        import yt_dlp
+        import googleapiclient.discovery  # noqa: F401
+        import google_auth_oauthlib.flow  # noqa: F401
+        import samplevault.studio  # noqa: F401
+        import samplevault.version as v
+        from samplevault import analysis
+        from samplevault.player import Player
+        lines += [f"app={app.__file__}", f"version={v.VERSION}", f"numpy={np.__version__}",
+                  f"miniaudio={miniaudio.__version__}", f"yt_dlp={yt_dlp.version.__version__}"]
+        pl = Player()
+        pl.load(np.zeros((4410, 2), dtype=np.int16), 44100)
+        pl.close()
+        lines.append("player=OK")
+        t = np.arange(22050 * 12) / 22050
+        y = (np.sin(2 * np.pi * 220 * t) * 3000).astype(np.int16)
+        lines.append(f"analiz={analysis.detect_key(y)}")
+        lines.append("OK")
+    except Exception:  # noqa: BLE001
+        lines.append("HATA\n" + traceback.format_exc())
+    out.write_text("\n".join(lines), encoding="utf-8")
 
 
 if __name__ == "__main__":
