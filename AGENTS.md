@@ -69,8 +69,9 @@ python run.py                 # terminal arayüzü
 # 2) tek komut: derle + GitHub Release oluştur (code.zip + SampleVault-Setup.exe)
 powershell -File scripts/release.ps1 -Notes "Ne değişti"
 ```
-Kurulu uygulamalar açılışta (6 saatte bir) `releases/latest` içindeki `code.zip`'i indirir; bir sonraki açılışta
-`launcher.py` yeni kodu kullanır. Yalnızca **saf Python kodu** bu yolla güncellenir. Yeni bir **bağımlılık** eklenirse
+Kurulu uygulamalar her açılışta ve açıkken 10 dakikada bir `releases/latest` içindeki `code.zip`'i indirir. Açılışın ilk
+dakikasında kullanıcı bir şeye başlamadıysa uygulama kendini yeniden başlatır; yoksa "YENİDEN BAŞLAT" düğmesi çıkar.
+`launcher.py` yeni kodu kullanır. (`yt-dlp` 6 saatte bir denetlenir.) Yalnızca **saf Python kodu** bu yolla güncellenir. Yeni bir **bağımlılık** eklenirse
 (`requirements.txt`) `SampleVault-Setup.exe` yeniden dağıtılmalıdır (kullanıcılar yeni kurulumu indirir).
 
 ## Uyumluluk kuralı (otomatik güncelleme)

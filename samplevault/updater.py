@@ -15,7 +15,8 @@ from . import config
 from .version import VERSION
 
 UA = {"User-Agent": "SampleVault-Updater", "Accept": "application/vnd.github+json"}
-CHECK_EVERY = 6 * 3600  # saniye
+YTDLP_EVERY = 6 * 3600  # saniye
+APP_EVERY = 10 * 60  # uygulama açıkken yeni sürüme bakma aralığı (GitHub sınırı: saatte 60 istek)
 STATE = config.UPDATES_DIR / "updater.json"
 
 
@@ -125,21 +126,20 @@ def update_ytdlp(log: Callable[[str], None] = lambda _m: None) -> str | None:
     return tag
 
 
-def check(log: Callable[[str], None] = lambda _m: None, force: bool = False) -> str | None:
-    """Arka plan iş parçacığında çağrılır. Uygulama güncellendiyse yeni sürümü döner (yeniden açılınca etkin)."""
-    st = _load()
-    if not force and time.time() - st.get("last_check", 0) < CHECK_EVERY:
-        return None
+def check(log: Callable[[str], None] = lambda _m: None) -> str | None:
+    """Arka plan iş parçacığında çağrılır: açılışta ve açıkken belli aralıklarla. Uygulama her çağrıda,
+    yt-dlp 6 saatte bir denetlenir. Uygulama güncellendiyse yeni sürümü döner (yeniden açılınca etkin)."""
     new_app = None
     try:
         new_app = update_app(log)
     except Exception as e:  # noqa: BLE001 - ağ yoksa sessizce geç
         log(f"(güncelleme kontrolü atlandı: {type(e).__name__})")
-    try:
-        update_ytdlp(log)
-    except Exception:  # noqa: BLE001
-        pass
-    st = _load()
-    st["last_check"] = time.time()
-    _save(st)
+    if time.time() - _load().get("last_check", 0) >= YTDLP_EVERY:
+        try:
+            update_ytdlp(log)
+        except Exception:  # noqa: BLE001
+            pass
+        st = _load()
+        st["last_check"] = time.time()
+        _save(st)
     return new_app

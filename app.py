@@ -9,6 +9,7 @@ import queue
 import re
 import sys
 import threading
+import time
 import tkinter as tk
 import webbrowser
 from pathlib import Path
@@ -107,6 +108,7 @@ class App(tk.Tk):
         self.log_lines: list[tuple[str, str | None]] = []
         self.conn_text, self.status_text = "google …", "hazır  ·  Ctrl+Enter"
         self.update_ready = ""
+        self.opened_at = time.monotonic()
         self.player = None            # ses çalar (miniaudio) — ilk kullanımda oluşturulur
         self.player_owner = None      # çaları şu an hangi pencere kullanıyor
         self.resolved: dict[str, str] = {}    # girilen link -> gerçek (YouTube) link
@@ -399,11 +401,19 @@ class App(tk.Tk):
                     self.upd_btn.config(text=f"GÜNCELLEME v{rest[0]}  ·  YENİDEN BAŞLAT")
                     self.upd_btn.pack(side="right")
                     self.write(f"✔ Yeni sürüm hazır: v{rest[0]}. Yeniden başlatınca devreye girer.", "ok")
+                    if self._can_auto_restart():
+                        self.restart()
                 elif kind == "done":
                     self._finish(*rest)
         except queue.Empty:
             pass
         self.after(100, self._pump)
+
+    def _can_auto_restart(self) -> bool:
+        """Yalnız kurulu uygulama, açılışın ilk dakikasında ve kullanıcı henüz bir şeye başlamadıysa."""
+        return (getattr(sys, "frozen", False) and time.monotonic() - self.opened_at < 60 and not self.busy
+                and not self.windows and not any(v.get().strip() for v in self.v.values())
+                and not any(any(r.values()) for r in self.rows))
 
     def set_status(self, text):
         self.status_text = text
@@ -526,12 +536,16 @@ class App(tk.Tk):
             self._connect()
         finally:
             self.ready.set()
-        try:  # arka planda güncelleme kontrolü (ağ yoksa sessizce geçer)
-            new = updater.check(self.say)
-            if new:
-                self.q.put(("update", new))
-        except Exception:  # noqa: BLE001
-            pass
+        log = self.say
+        while True:  # güncelleme: açılışta hemen, sonra açık kaldıkça (ağ yoksa sessizce geçer)
+            try:
+                new = updater.check(log)
+                if new:
+                    self.q.put(("update", new))
+            except Exception:  # noqa: BLE001
+                pass
+            log = lambda _m: None  # noqa: E731  tekrar denemeleri kayda yazılmasın
+            time.sleep(updater.APP_EVERY)
 
     def reconnect(self):
         if "bağlı" in self.conn_text and "değil" not in self.conn_text or self.busy:
