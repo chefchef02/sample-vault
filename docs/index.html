@@ -6,12 +6,20 @@
 :root{--bg:#E9E4D6;--ink:#1C1C1A;--muted:#7A7565;--line:#C9C2AE;--accent:#E0480F}
 @media (prefers-color-scheme:dark){:root{--bg:#161614;--ink:#ECE8DC;--muted:#8C8776;--line:#3A3935;--accent:#FF5A1F}}
 body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.7 ui-monospace,"Cascadia Mono",Consolas,monospace}
-main{max-width:720px;margin:0 auto;padding:56px 20px}
+main{max-width:880px;margin:0 auto;padding:56px 20px}
 h1{font-size:28px;letter-spacing:.06em;margin:0}.jp{color:var(--muted)}
 .dot{display:inline-block;width:12px;height:12px;border-radius:50%;background:var(--accent);margin-right:10px}
 a.btn{display:inline-block;margin:24px 0;padding:12px 22px;background:var(--accent);color:#fff;text-decoration:none;font-weight:bold}
 li{margin:6px 0}small,.muted{color:var(--muted)}a{color:var(--accent)}hr{border:0;border-top:1px solid var(--line);margin:32px 0}
+.tanitim{margin:0 0 40px}.tanitim video{display:block;width:100%;height:auto;aspect-ratio:16/9;border:2px solid var(--ink);box-sizing:border-box;background:var(--line)}.tanitim figcaption{font-size:12px;margin-top:8px}
 </style></head><body><main>
+<figure class="tanitim">
+<video controls autoplay muted loop playsinline preload="metadata" poster="tanitim-poster.jpg" aria-label="Sample Vault tanıtım videosu">
+<source src="tanitim.mp4" type="video/mp4">
+Tarayıcın videoyu oynatamıyor: <a href="tanitim.mp4">videoyu indir</a>.
+</video>
+<figcaption class="muted">30 saniyelik tanıtım · 紹介映像 · sesi açmak için hoparlör simgesine bas</figcaption>
+</figure>
 <h1><span class="dot"></span>SAMPLE VAULT</h1>
 <p class="jp">サンプル・ヴォルト · 音源庫</p>
 <p>Müzik prodüksiyonu için sample arşivi: YouTube linkini yapıştır, kesilecek yerleri yaz, gerisini uygulama yapsın.</p>
