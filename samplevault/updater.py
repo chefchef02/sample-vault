@@ -28,7 +28,17 @@ def _get_json(url: str) -> dict:
         return json.loads(r.read().decode("utf-8"))
 
 
+ALLOWED_HOSTS = ("github.com", "objects.githubusercontent.com", "release-assets.githubusercontent.com")
+
+
 def _download(url: str, dst: Path, sha256: str | None = None) -> None:
+    """Yalnızca GitHub'dan ve yalnızca SHA-256 özeti doğrulanabilen dosyaları indirir."""
+    from urllib.parse import urlparse
+    u = urlparse(url)
+    if u.scheme != "https" or u.hostname not in ALLOWED_HOSTS:
+        raise RuntimeError("Güvenilmeyen indirme adresi, güncelleme iptal edildi.")
+    if not sha256:
+        raise RuntimeError("Dosya özeti (SHA-256) yok, güncelleme iptal edildi.")
     dst.parent.mkdir(parents=True, exist_ok=True)
     h = hashlib.sha256()
     with urllib.request.urlopen(urllib.request.Request(url, headers={"User-Agent": UA["User-Agent"]}),
@@ -36,7 +46,7 @@ def _download(url: str, dst: Path, sha256: str | None = None) -> None:
         while chunk := r.read(1 << 16):
             h.update(chunk)
             f.write(chunk)
-    if sha256 and h.hexdigest() != sha256.lower().removeprefix("sha256:"):
+    if h.hexdigest() != sha256.lower().removeprefix("sha256:"):
         dst.unlink(missing_ok=True)
         raise RuntimeError("İndirilen dosyanın özeti uyuşmuyor, güncelleme iptal edildi.")
 
