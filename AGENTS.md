@@ -5,7 +5,7 @@ Bu dosya Codex, Antigravity, Claude Code ve diğer kodlama ajanları için **tek
 
 ## Ne yapar
 Müzik prodüksiyonu için sample arşivi aracı (Windows masaüstü uygulaması). YouTube linki + crop aralıkları girilir; araç:
-yt-dlp ile indirir → ffmpeg ile milimetrik keser → yerel klasöre WAV (24-bit) yazar → Drive'a MP3 yükler → Google Sheets'e
+yt-dlp ile indirir → ffmpeg ile milimetrik keser → tam şarkıyı **orijinal biçimiyle** saklar, chop'ları 24-bit WAV yazar → Drive'a MP3 yükler → Google Sheets'e
 şarkı bazlı gruplu satır ekler. Her kullanıcı **kendi Google hesabıyla** girer; verisi kendi bilgisayarında/Drive'ında kalır.
 
 ## Yapı
@@ -73,6 +73,12 @@ Kurulu `.exe` içindeki Python ve kütüphaneler sabittir; yalnızca `app.py` + 
   (`analysis`/`player` böyle kullanılır; yoksa uygulama "yeni kurulum gerekli" der).
 - Paket sağlığı: `SampleVault.exe --selftest` (çıktı `SV_SELFTEST_OUT` ya da `%TEMP%\sv_selftest.txt`, son satır `OK`).
 - İndirilen güncelleme paketteki kodun önüne geçer (test edildi); `yt-dlp` de aynı şekilde güncellenir.
+
+## Ses kaynağı kuralı
+YouTube sıkıştırılmış ses (Opus/AAC) verir. `Full_Track/` orijinal dosyayı (webm/m4a/wav…) tutar; WAV'a çevirme (boyut ~17×, kalite
+artmaz). Tam şarkıya her zaman `Sample.find_full()` ile eriş (uzantı değişken); `full_wav` diye bir yol yok. Chop'lar `cut_wav`
+ile 24-bit WAV. Kaynak tanımı `media.describe_audio()`; şarkı satırının Vibe/Not alanına `source_note` yazılır.
+Eski arşivlerde tam şarkı WAV olabilir; `find_full()` ikisini de bulur.
 
 ## Kurallar ve tuzaklar
 - **Gizli dosyaları commit'leme:** `credentials.json`, `client.json`, `token.json` (bkz. `.gitignore`).

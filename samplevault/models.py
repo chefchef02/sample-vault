@@ -7,6 +7,7 @@ from pathlib import Path
 
 from . import config
 
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif", ".wma", ".webm"}
 _BAD_CHARS = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 
 
@@ -99,6 +100,7 @@ class Sample:
     bpm: int | None = None
     key: str = ""
     src_cache: str = ""  # Kesim Stüdyosu'nda önceden indirilmiş kaynak dosya (varsa tekrar indirilmez)
+    source_note: str = ""  # "kaynak: Opus 48 kHz · YouTube" (şarkı satırında gösterilir)
 
     REQUIRED = ("artist", "title", "year", "genre", "section", "start", "end")
 
@@ -208,8 +210,21 @@ class Sample:
         return self.song_dir / "Chops" / self.chop_name("wav")
 
     @property
-    def full_wav(self) -> Path:
-        return self.song_dir / "Full_Track" / self.full_name("wav")
+    def full_dir(self) -> Path:
+        return self.song_dir / "Full_Track"
+
+    @property
+    def full_stem(self) -> str:
+        return f"{self.track} ({self.year})"
+
+    def find_full(self) -> Path | None:
+        """Arşivdeki tam şarkı (orijinal biçimiyle: webm/m4a/wav...). Yoksa None."""
+        d = self.full_dir
+        if not d.exists():
+            return None
+        found = sorted(p for p in d.iterdir()
+                       if p.is_file() and p.suffix.lower() in AUDIO_EXTS and p.stem == self.full_stem)
+        return found[0] if found else None
 
     @property
     def chop_mp3(self) -> Path:  # gizli .previews altında aynı hiyerarşi

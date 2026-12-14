@@ -6,7 +6,7 @@ import shutil
 import subprocess
 from pathlib import Path
 
-from .models import Sample
+from .models import AUDIO_EXTS, Sample
 
 
 _NOWIN = 0x08000000 if os.name == "nt" else 0  # alt süreçler için konsol penceresi açma
@@ -107,7 +107,33 @@ def guess_genre_country(strong: str, weak: str = "") -> tuple[str, str]:
 NET = {"socket_timeout": 15, "retries": 2, "extractor_retries": 1, "fragment_retries": 2}
 
 
-AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif", ".wma", ".webm"}
+def describe_audio(path: Path) -> str:
+    """'Opus 48 kHz · kayıplı' / 'WAV 44.1 kHz 24-bit · kayıpsız' gibi kısa kaynak tanımı."""
+    import json
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "a:0", "-show_entries",
+                              "stream=codec_name,sample_rate,bits_per_raw_sample,bits_per_sample,bit_rate:format=bit_rate",
+                              "-of", "json", str(path)], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", creationflags=_NOWIN).stdout
+        j = json.loads(out)
+        st, fm = (j.get("streams") or [{}])[0], j.get("format") or {}
+    except Exception:  # noqa: BLE001
+        return "bilinmiyor"
+    codec = st.get("codec_name", "")
+    names = {"opus": "Opus", "aac": "AAC", "mp3": "MP3", "vorbis": "Vorbis", "flac": "FLAC", "alac": "ALAC",
+             "wmav2": "WMA"}
+    name = "WAV" if codec.startswith("pcm_") else names.get(codec, codec.upper() or "?")
+    lossless = codec.startswith("pcm_") or codec in ("flac", "alac")
+    rate = f"{int(st.get('sample_rate') or 0) / 1000:g} kHz" if st.get("sample_rate") else ""
+    bits = st.get("bits_per_raw_sample") or st.get("bits_per_sample")
+    parts = [name, rate]
+    if lossless and bits and str(bits) != "0":
+        parts.append(f"{bits}-bit")
+    elif not lossless:
+        br = st.get("bit_rate") or fm.get("bit_rate")
+        if br:
+            parts.append(f"~{round(int(br) / 1000)} kbps")
+    return " ".join(p for p in parts if p) + (" · kayıpsız" if lossless else " · kayıplı")
 
 
 def clean_src(src: str) -> str:

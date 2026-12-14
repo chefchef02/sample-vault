@@ -1,6 +1,7 @@
 """Arayüzün (app.py) kullandığı ortak iş hattı: indir → kes → Drive → Sheets."""
 from __future__ import annotations
 
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Callable
@@ -11,32 +12,45 @@ from .models import Sample
 Log = Callable[[str], None]
 
 
+def _origin(sample: Sample) -> str:
+    url = sample.url.lower()
+    if media.is_local(sample.url):
+        return "yerel dosya"
+    return "YouTube" if ("youtube" in url or "youtu.be" in url) else "web"
+
+
 def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
-    # 1) Tam şarkı: arşivde yoksa indir -> WAV
-    if sample.full_wav.exists():
+    # 1) Tam şarkı: arşivde yoksa indir ve ORİJİNAL biçimiyle sakla (YouTube zaten sıkıştırılmış ses verir;
+    #    WAV'a çevirmek kalite katmaz, yalnızca boyutu ~17 kat büyütür). WAV yalnızca chop'lar için yazılır.
+    full = sample.find_full()
+    if full:
         log("Tam şarkı arşivde var, indirme atlandı")
     else:
         log("Şarkı indiriliyor…")
         src, found = media.download(sample, tmp)
-        media.to_wav(src, sample.full_wav)
-        src.unlink(missing_ok=True)
+        sample.full_dir.mkdir(parents=True, exist_ok=True)
+        full = sample.full_dir / f"{sample.full_stem}{src.suffix.lower()}"
+        shutil.move(str(src), str(full))
         log(f"İndirildi: {found}")
+    desc = media.describe_audio(full)
+    sample.source_note = f"kaynak: {desc.split(' · ')[0]} · {_origin(sample)}"
+    log(f"Kaynak: {desc} ({_origin(sample)})")
 
     # 2) Milimetrik kesim
-    dur = media.probe_duration(sample.full_wav)
+    dur = media.probe_duration(full)
     if dur and sample.end > dur + 0.05:
         raise ValueError(f"Bitiş ({sample.end:.1f}s) şarkı süresini ({dur:.1f}s) aşıyor.")
     try:  # tempo/ton etiketi (numpy yoksa ya da analiz başarısızsa sessizce atlanır)
         from . import analysis
         log("Tempo ve ton analiz ediliyor…")
-        bpm, key = analysis.tag_for_crop(sample.full_wav, sample.start, sample.end)
+        bpm, key = analysis.tag_for_crop(full, sample.start, sample.end)
         sample.bpm, sample.key = bpm, key or ""
         if sample.tag:
             log(f"→ {sample.tag}")
     except Exception:  # noqa: BLE001
         pass
     log("Kesiliyor (WAV 24-bit + MP3 320k)…")
-    media.cut_wav(sample.full_wav, sample.chop_wav, sample.start, sample.end)
+    media.cut_wav(full, sample.chop_wav, sample.start, sample.end)
     media.to_mp3(sample.chop_wav, sample.chop_mp3,
                  {"title": f"{sample.title} [{sample.section}]", "artist": sample.artist})
     config.hide(config.PREVIEWS)
@@ -52,7 +66,7 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
     full_link = state.data["fulls"].get(sample.full_key)
     if not full_link:
         full_mp3 = tmp / sample.full_name("mp3")
-        media.to_mp3(sample.full_wav, full_mp3,
+        media.to_mp3(full, full_mp3,
                      {"title": sample.title, "artist": sample.artist, "date": str(sample.year)})
         full_link = google.upload(full_mp3, folder)
         state.data["fulls"][sample.full_key] = full_link

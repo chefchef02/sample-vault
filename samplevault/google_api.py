@@ -330,7 +330,7 @@ class Google:
         song, genre, country = sample.song_label, sample.main_genre, sample.country
         child = ["", "", text(sample.section), sample.duration_text, text(sample.vibe_text),
                  f'=HYPERLINK("{chop_link}","▶ Chop Çal")', "", "Yeni", "", song, genre, country, chop_link]
-        parent = [text(sample.category), text(song), "1 crop", "", "", "",
+        parent = [text(sample.category), text(song), "1 crop", "", text(sample.source_note), "",
                   f'=HYPERLINK("{full_link}","🎵 Tamamı")', "", "", song, genre, country, ""]
 
         svc = self.sheets.spreadsheets()

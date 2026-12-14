@@ -64,14 +64,20 @@ Liste (`[ {...}, {...} ]`) de yapıştırabilirsin; çok satırlı JSON da olur.
 ```
 ~/Music/Sample_Vault/
 ├─ Jazz/Japan/Mabumi Yamaguchi Quartet - Breeze/
-│    ├─ Chops/       Mabumi Yamaguchi Quartet - Breeze [Chop 03.43-04.12].wav   (24-bit)
-│    └─ Full_Track/  Mabumi Yamaguchi Quartet - Breeze (1976).wav
+│    ├─ Chops/       Mabumi Yamaguchi Quartet - Breeze [Chop 03.43-04.12].wav   (24-bit WAV, Ableton için)
+│    └─ Full_Track/  Mabumi Yamaguchi Quartet - Breeze (1976).webm   (kaynak, orijinal biçimiyle)
 └─ .previews/Jazz/Japan/<şarkı>/….mp3                                          (gizli, 320 kbps)
 ```
 Klasörler ana türe (Jazz, Pop, Rock, Funk & Soul, Electronic, Latin…), sonra ülkeye göre ayrılır. Yazdığın alt tür
 ("Jazz Fusion", "City Pop") tabloda aynen kalır, klasör ana türe düşer. Drive'da aynı hiyerarşi: `Sample_Vault/<Ana Tür>/<Ülke>/<Şarkı>/`.
 Tabloda her şarkı tek satırdır; crop'lar altında katlanır (soldaki +/−).
 Kök klasörü değiştirmek için `SAMPLE_VAULT_DIR` ortam değişkeni.
+
+## Ses kalitesi hakkında (önemli)
+YouTube WAV vermez; uygulama YouTube'un kendi sesini (genelde **Opus ~140 kbps, 48 kHz**) indirir. **Tam şarkı orijinal biçimiyle**
+saklanır (WAV'a çevirmek kalite katmaz, boyutu ~17 kat büyütür); **chop'lar 24-bit WAV** olarak yazılır (Ableton için, kesim
+sırasında ek kayıp binmesin diye). Yani chop'ların kalitesi **kaynağın** kalitesini aşamaz. Daha iyi sonuç için kendi
+kayıpsız dosyanı **DOSYA SEÇ** ile aç. Kaynağın ne olduğu günlükte ve tablodaki şarkı satırının Vibe/Not alanında yazar.
 
 ## Notlar
 - Aynı tam şarkı bir kez indirilir/yüklenir; sonraki chop'lar mevcut WAV'dan kesilir.

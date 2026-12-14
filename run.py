@@ -103,62 +103,23 @@ def step(label: str, fn):
 
 
 def process(sample: Sample, google, state) -> None:
+    """Ortak işlem hattını (samplevault.pipeline) çalıştırır; günlük satırlarını panelde gösterir."""
+    from samplevault.pipeline import run_samples
+
     console.print(Panel(
         f"[bold]{sample.track}[/] ({sample.year})\n"
         f"{sample.category}  ·  {sample.section}  ·  {sample.duration_text}",
         border_style="magenta"))
 
-    with tempfile.TemporaryDirectory(prefix="vault_") as tmp:
-        tmp = Path(tmp)
+    def log(msg: str) -> None:
+        console.print(f"[red]{msg}[/]" if msg.startswith("✘") else f"[green]{msg}[/]" if msg.startswith("✔")
+                      else f"[dim]{msg}[/]")
 
-        # 1) Tam şarkı: yoksa indir -> WAV
-        if sample.full_wav.exists():
-            console.print("[green]✔[/] Tam şarkı zaten arşivde, indirme atlandı")
-        else:
-            def fetch():
-                src, found = media.download(sample, tmp)
-                media.to_wav(src, sample.full_wav)
-                return found
-            found = step("Şarkı indiriliyor (yt-dlp)", fetch)
-            console.print(f"   [dim]Bulunan: {found}[/]")
-
-        # 2) Milimetrik kesim: WAV (24-bit) + gizli MP3 önizleme
-        dur = media.probe_duration(sample.full_wav)
-        if dur and sample.end > dur + 0.05:
-            raise ValueError(f"'end' ({sample.end:.2f}s) şarkı süresini ({dur:.2f}s) aşıyor.")
-
-        def cut():
-            media.cut_wav(sample.full_wav, sample.chop_wav, sample.start, sample.end)
-            media.to_mp3(sample.chop_wav, sample.chop_mp3,
-                         {"title": f"{sample.title} [{sample.section}]", "artist": sample.artist})
-            config.hide(config.PREVIEWS)
-        step("Kesiliyor (ffmpeg) → WAV 24-bit + MP3 320k", cut)
-        console.print(f"   [dim]{sample.chop_wav}[/]")
-
-        if google is None:
-            console.print("[yellow]![/] Google bağlı değil: Drive/Sheets adımları atlandı.")
-            console.print(Panel("[bold green]Tamamlandı![/] (yalnızca yerel)", border_style="green"))
-            return
-
-        # 3) Drive
-        def upload():
-            folder = google.song_folder(sample)
-            chop_link = google.upload(sample.chop_mp3, folder)
-            full_link = state.data["fulls"].get(sample.full_key)
-            if not full_link:
-                full_mp3 = tmp / sample.full_name("mp3")
-                media.to_mp3(sample.full_wav, full_mp3,
-                             {"title": sample.title, "artist": sample.artist, "date": str(sample.year)})
-                full_link = google.upload(full_mp3, folder)
-                state.data["fulls"][sample.full_key] = full_link
-                state.save()
-            return chop_link, full_link
-        chop_link, full_link = step(f"Drive'a yükleniyor (Sample_Vault/{sample.genre_dir}/{sample.song_rel.name})", upload)
-
-        # 4) Sheets
-        sheet_url = step("Google Sheets'e işleniyor", lambda: google.add_crop(sample, chop_link, full_link))
-
-    console.print(Panel(f"[bold green]Tamamlandı![/]\n[dim]{sheet_url}[/]", border_style="green"))
+    ok, errors = run_samples([sample], google, state, log)
+    if errors:
+        raise RuntimeError("; ".join(errors))
+    suffix = f"\n[dim]{state.data.get('sheet_url', '')}[/]" if google and state else " (yalnızca yerel)"
+    console.print(Panel(f"[bold green]Tamamlandı![/]{suffix}", border_style="green"))
 
 
 def main() -> int:
