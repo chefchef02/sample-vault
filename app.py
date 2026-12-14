@@ -470,7 +470,14 @@ class App(tk.Tk):
         return out
 
     def pick_file(self):
-        from tkinter import filedialog
+        try:
+            from tkinter import filedialog
+        except ImportError:  # v1.1.0 ve öncesi kurulumlarda bu bileşen paketlenmemiş
+            messagebox.showinfo("Dosya seç", "Bu kurulumda dosya seçme penceresi yok.\n\n"
+                                "Dosyaya Shift + sağ tık → 'Yol olarak kopyala', sonra LİNK / DOSYA kutusuna yapıştır.\n\n"
+                                "Pencere için güncel kurulum dosyasını indirebilirsin: "
+                                "https://chefchef02.github.io/sample-vault/")
+            return
         exts = " ".join("*" + e for e in sorted(media.AUDIO_EXTS))
         path = filedialog.askopenfilename(title="Ses dosyası seç", parent=self,
                                           filetypes=[("Ses dosyaları", exts), ("Tüm dosyalar", "*.*")])

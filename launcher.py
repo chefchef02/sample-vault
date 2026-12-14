@@ -14,6 +14,7 @@ if False:  # PyInstaller'ın bağımlılıkları pakete almasını sağlar (hiç
     import google_auth_oauthlib.flow, googleapiclient.discovery, googleapiclient.http  # noqa: E401,F401
     import yt_dlp  # noqa: F401
     import numpy, miniaudio  # noqa: E401,F401  (Kesim Stüdyosu / BPM analizi)
+    import tkinter.filedialog  # noqa: F401  (DOSYA SEÇ)
     import tkinter.ttk, subprocess, webbrowser, hashlib, zipfile, urllib.request, urllib.parse  # noqa: E401,F401
     import wave, functools, tempfile, shutil, dataclasses  # noqa: E401,F401
 
@@ -69,6 +70,7 @@ def selftest() -> None:
         import googleapiclient.discovery  # noqa: F401
         import google_auth_oauthlib.flow  # noqa: F401
         import samplevault.studio  # noqa: F401
+        import tkinter.filedialog  # noqa: F401
         import samplevault.version as v
         from samplevault import analysis
         from samplevault.player import Player

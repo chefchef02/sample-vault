@@ -74,6 +74,9 @@ Kurulu `.exe` içindeki Python ve kütüphaneler sabittir; yalnızca `app.py` + 
 - Paket sağlığı: `SampleVault.exe --selftest` (çıktı `SV_SELFTEST_OUT` ya da `%TEMP%\sv_selftest.txt`, son satır `OK`).
 - İndirilen güncelleme paketteki kodun önüne geçer (test edildi); `yt-dlp` de aynı şekilde güncellenir.
 
+- Yeni bir **standart kütüphane alt modülü** de (örn. `tkinter.filedialog`) eski `.exe`'de olmayabilir: `try/except ImportError`
+  ile koru ve `launcher.py`'deki gizli içe aktarma listesine ekle.
+
 ## Ses kaynağı kuralı
 YouTube sıkıştırılmış ses (Opus/AAC) verir. `Full_Track/` orijinal dosyayı (webm/m4a/wav…) tutar; WAV'a çevirme (boyut ~17×, kalite
 artmaz). Tam şarkıya her zaman `Sample.find_full()` ile eriş (uzantı değişken); `full_wav` diye bir yol yok. Chop'lar `cut_wav`
@@ -86,7 +89,9 @@ Eski arşivlerde tam şarkı WAV olabilir; `find_full()` ikisini de bulur.
 - Tabloyu `en_US` yereliyle oluştur; `tr_TR`'de formüller (virgül ayracı) hata verir.
 - Tablo yapısı: şarkı satırı (kategori, şarkı, "N crop", tam şarkı linki) + altında katlanabilir crop satırları
   (`addDimensionGroup`). Şarkı satırı `B` sütunu dolu olandır; crop satırlarında `B` boştur — bu kurala dayanılır.
-- Bir hücreye `textFormat` yazmak `HYPERLINK` formülünün linkini siler (hücre tıklanmaz). Biçimlendirmeden sonra\n  `Google._relink()` çağır.\n- `yt-dlp` sık bozulur: güncel sürüm `updater.update_ytdlp()` ile indirilir, `launcher.py` onu `sys.path` başına koyar.
+- Bir hücreye `textFormat` yazmak `HYPERLINK` formülünün linkini siler (hücre tıklanmaz). Biçimlendirmeden sonra
+  `Google._relink()` çağır.
+- `yt-dlp` sık bozulur: güncel sürüm `updater.update_ytdlp()` ile indirilir, `launcher.py` onu `sys.path` başına koyar.
 - Windows alt süreçleri `creationflags=CREATE_NO_WINDOW` ile açılır (pythonw/exe'de konsol penceresi çıkmasın).
 - Tkinter arayüzünde renkler `P` sözlüğünden gelir; tema değişince arayüz yeniden kurulur (`set_theme`).
 - Zaman girişi: `3:43`, `3.43` (dk.sn), `83` kabul edilir (`norm_time`, `parse_time`).

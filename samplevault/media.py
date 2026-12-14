@@ -264,6 +264,7 @@ def fetch_meta(url: str) -> dict:
     if m:
         title = tidy(re.split(r"\b(?:19[2-9]\d|20[0-2]\d)\b", title)[0]) or title
         title = tidy(re.sub(r"\b(JAPAN|Japanese)\b.*$", "", title, flags=re.I)) or title
+    artist, title = artist.rstrip(" ([{-–—"), title.rstrip(" ([{-–—")  # yıl kesilince kalan açık parantez
     if not year and info.get("upload_date"):
         year = int(info["upload_date"][:4])
     strong = " ".join([info.get("title") or "", " ".join(info.get("tags") or [])])
