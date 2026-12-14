@@ -4,11 +4,29 @@ from __future__ import annotations
 import functools
 import json
 import re
+import socket
 import threading
 from pathlib import Path
 
 from . import config
 from .models import Sample
+
+
+def _prefer_ipv4() -> None:
+    """Bazı ağlarda IPv6 adresi döner ama bağlanmaz; httplib2 zaman aşımında IPv4'e geçmeden hata verir.
+    IPv4 adreslerini öne al (IPv6 listede kalır)."""
+    original = socket.getaddrinfo
+    if getattr(original, "_ipv4_first", False):
+        return
+
+    def ordered(*args, **kwargs):
+        return sorted(original(*args, **kwargs), key=lambda r: r[0] != socket.AF_INET)
+
+    ordered._ipv4_first = True
+    socket.getaddrinfo = ordered
+
+
+_prefer_ipv4()
 
 # Yalnızca uygulamanın kendi oluşturduğu dosyalara erişim (Drive + Sheets API için yeterli, "hassas" kapsam yok)
 SCOPES = ["https://www.googleapis.com/auth/drive.file"]

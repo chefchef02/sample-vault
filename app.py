@@ -112,7 +112,7 @@ class App(tk.Tk):
         self.resolved: dict[str, str] = {}    # girilen link -> gerçek (YouTube) link
         self.src_cache: dict[str, str] = {}   # link -> Kesim Stüdyosu'nun indirdiği dosya
         self.windows: list = []       # açık Stüdyo/Kütüphane pencereleri (tema değişince yenilenir)
-        self.studio = self.library = None
+        self.studio = self.library = self.pads = None
         self.P = P
         self.last_fetched = ""
         self._debounce = None
@@ -197,6 +197,7 @@ class App(tk.Tk):
         self.conn.pack(side="left")
         self.conn.bind("<Button-1>", lambda _e: self.reconnect())
         self.conn.config(cursor="hand2")
+        self.btn(row2, "KLAVYE", self.open_pads).pack(side="left", padx=(0, 8))
         self.btn(row2, "KÜTÜPHANE", self.open_library).pack(side="left", padx=(0, 8))
         self.btn(row2, "KLASÖR ↗", self.open_folder).pack(side="left", padx=(0, 8))
         self.btn(row2, "LİSTE ↗", self.open_sheet).pack(side="left")
@@ -441,6 +442,24 @@ class App(tk.Tk):
         from samplevault.studio import Studio
         self.studio = Studio(self, url)
         self.windows.append(self.studio)
+
+    def open_pads(self):
+        if self.pads is not None and self.pads.winfo_exists():
+            self.pads.lift()
+            self.pads.focus_set()
+            return
+        try:  # eski kurulumlarda numpy/miniaudio olmayabilir
+            import miniaudio  # noqa: F401
+            from samplevault.pads import Pads
+        except ImportError:
+            messagebox.showinfo("Ses motoru yok", "Bu özellik için Sample Vault'un güncel kurulum dosyası gerekli "
+                                "(sesi çalan bileşen bu sürümde yok).\n\nİndir: "
+                                "https://chefchef02.github.io/sample-vault/")
+            return
+        if self.player is not None:
+            self.player.pause()
+        self.pads = Pads(self)
+        self.windows.append(self.pads)
 
     def open_library(self):
         if self.library is not None and self.library.winfo_exists():

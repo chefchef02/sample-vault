@@ -14,6 +14,9 @@ Kodla devam etmek (Codex / Antigravity / Claude Code) için `AGENTS.md` dosyası
   işaretle, `Enter` ile crop ekle. Sürükleyerek bölge seç, tekerlekle yakınlaştır, döngüyle dinle.
 - **BPM ve ton:** her crop'ın tempo/tonu dosya adına ve tablodaki Vibe/Not alanına yazılır (`92 BPM · Am`, yaklaşık tahmin).
 - **Kütüphane:** tüm crop'ları ara, çift tıkla dinle, Yeni/Kullanıldı/Favori durumunu ve **proje adını** uygulamadan değiştir.
+- **Klavye Sampler:** *KLAVYE* düğmesi; chop'larını Ableton Simpler gibi bilgisayar klavyesinden çal. Stok dizilim yan yana
+  `A S D F G H J K L Ş İ`, sonra üst ve alt sıra. *TUŞ DEĞİŞTİR* ile istediğin tuşu ata (kaydedilir); basılı tut / tek atış,
+  tek ses / çok ses seçilebilir, `boşluk` hepsini susturur.
 - **İstatistik sekmesi:** tabloda canlı özet, türe/ülkeye göre sayılar, en çok kullanılanlar, "bugünün sample'ı".
 
 ## Masaüstü uygulaması

@@ -2,6 +2,7 @@
 Renkler/yazı tipleri ana uygulamadan (app.P, app.F...) gelir; tema değişince `rebuild()` çağrılır."""
 from __future__ import annotations
 
+import json
 import os
 import queue
 import subprocess
@@ -460,6 +461,27 @@ def find_local(e: dict) -> tuple[Path | None, Path | None]:
             look(config.PREVIEWS / gdir / cdir / track, ".mp3"))
 
 
+def library_cache() -> Path:
+    return config.CONFIG_DIR / "library.json"
+
+
+def load_library_cache() -> list[dict]:
+    """Tablodan en son okunan liste: kütüphane açılır açılmaz (internet yokken de) dolu gelsin."""
+    try:
+        items = json.loads(library_cache().read_text(encoding="utf-8"))
+        return items if isinstance(items, list) else []
+    except (OSError, ValueError):
+        return []
+
+
+def save_library_cache(items: list[dict]) -> None:
+    try:
+        config.CONFIG_DIR.mkdir(parents=True, exist_ok=True)
+        library_cache().write_text(json.dumps(items, ensure_ascii=False), encoding="utf-8")
+    except OSError:
+        pass
+
+
 class Library(tk.Toplevel):
     def __init__(self, app):
         super().__init__(app)
@@ -471,7 +493,7 @@ class Library(tk.Toplevel):
             self.iconbitmap(str(config.APP_DIR / "assets" / "icon.ico"))
         except tk.TclError:
             pass
-        self.items: list[dict] = []
+        self.items: list[dict] = load_library_cache()
         self.q: queue.Queue = queue.Queue()
         self.search = tk.StringVar()
         self.filter = tk.StringVar(value="Hepsi")
@@ -573,18 +595,23 @@ class Library(tk.Toplevel):
     # ------------------------------------------------------------- veri
     def refresh(self):
         g = self.app.google
+        saved = "  (son kaydedilen liste gösteriliyor)" if self.items else ""
         if g is None:
-            self.msg = "Google bağlı değil; kütüphane tablodan okunur."
+            if not self.app.ready.is_set():  # açılışta bağlantı henüz kurulmadıysa bekle
+                self.msg = "Google'a bağlanılıyor…" + saved
+                self.after(500, self.refresh)
+            else:
+                self.msg = "Google bağlı değil." + saved
             self.msg_lbl.config(text=self.msg)
             return
-        self.msg = "Tablodan okunuyor…"
+        self.msg = "Tablodan okunuyor…" + saved
         self.msg_lbl.config(text=self.msg)
 
         def work():
             try:
                 self.q.put(("items", g.read_library()))
             except Exception as e:  # noqa: BLE001
-                self.q.put(("err", str(e)))
+                self.q.put(("err", f"{e}{saved}"))
         threading.Thread(target=work, daemon=True).start()
 
     def _pump(self):
@@ -595,6 +622,7 @@ class Library(tk.Toplevel):
                 kind, *a = self.q.get_nowait()
                 if kind == "items":
                     self.items = a[0]
+                    save_library_cache(self.items)
                     self.msg = f"{len(self.items)} crop yüklendi."
                     self._fill()
                 elif kind == "err":

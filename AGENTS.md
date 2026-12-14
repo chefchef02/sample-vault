@@ -22,6 +22,8 @@ samplevault/
   updater.py            GitHub Release'inden code.zip + güncel yt-dlp indirir (yalnız github.com + SHA-256 doğrulamalı)
   analysis.py           ffmpeg ile ses çözme, dalga formu zarfı, BPM ve ton tespiti (yalnız numpy; librosa yok)
   player.py             miniaudio ile bellekten çalma (konum, atlama, döngü); küçük tampon = konum duyulan sese yakın
+  sampler.py            Klavye Sampler motoru: çok sesli miks, arşivdeki chop taraması, tuş atamaları (keys.json)
+  pads.py               Klavye Sampler penceresi (chop'ları bilgisayar klavyesinden çalma)
   studio.py             Kesim Stüdyosu (dinleyerek işaretleme) ve Kütüphane pencereleri (tema değişince rebuild())
 run.py                  Terminal (rich) arayüzü — yedek/test amaçlı
 scripts/                package.py, build.ps1, release.ps1
@@ -39,7 +41,12 @@ Kütüphane yazma işlemleri `Google.update_crop()` ile yapılır; Google istemc
 ## Klasör düzeni (kullanıcının bilgisayarında)
 `~/Music/Sample_Vault/<Ana Tür>/<Ülke>/<Sanatçı - Şarkı>/{Chops, Full_Track}` ; MP3 önizlemeler gizli `.previews/` altında
 aynı hiyerarşiyle. Drive'da aynı hiyerarşi (`Sample_Vault/...`). Alt tür ("Jazz Fusion") yalnız tabloda görünür,
-klasör `broad_genre()` ile ana türe düşer. Kullanıcı verisi: `~/.sample_vault/` (token.json, state.json, ui.json, updates/).
+klasör `broad_genre()` ile ana türe düşer. Kullanıcı verisi: `~/.sample_vault/` (token.json, state.json, ui.json, keys.json, library.json, updates/).
+Kütüphanenin asıl kaynağı tablodur; `library.json` son okunan listenin kopyasıdır (açılışta ve internet yokken gösterilir).
+
+## Klavye Sampler
+Tamamen yerel çalışır (Google gerekmez): `<...>/<Şarkı>/Chops/*.wav` taranır. Atamalar `keys.json` içinde şarkı klasörü +
+chop dosya adı (BPM/ton etiketi hariç) ile tutulur; tuşlar Windows sanal tuş kodudur (klavye diline göre etiketlenir).
 
 ## Konum ayarları
 Sample klasörü ve önbellek yeri `~/.sample_vault/settings.json` içindeki `vault_dir` ve `cache_dir` ile değişir
