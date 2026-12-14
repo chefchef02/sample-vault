@@ -41,6 +41,11 @@ Kütüphane yazma işlemleri `Google.update_crop()` ile yapılır; Google istemc
 aynı hiyerarşiyle. Drive'da aynı hiyerarşi (`Sample_Vault/...`). Alt tür ("Jazz Fusion") yalnız tabloda görünür,
 klasör `broad_genre()` ile ana türe düşer. Kullanıcı verisi: `~/.sample_vault/` (token.json, state.json, ui.json, updates/).
 
+## Konum ayarları
+Sample klasörü ve önbellek yeri `~/.sample_vault/settings.json` içindeki `vault_dir` ve `cache_dir` ile değişir
+(`config.save_settings(...)`). Öncelik: `SAMPLE_VAULT_DIR` ortam değişkeni > settings.json > `~/Music/Sample_Vault`.
+Kod yolları `config.VAULT` üzerinden kurulmalı; sürücü harfi yazma.
+
 ## Çalıştırma / test
 ```powershell
 pip install -r requirements-dev.txt
