@@ -107,6 +107,62 @@ def guess_genre_country(strong: str, weak: str = "") -> tuple[str, str]:
 NET = {"socket_timeout": 15, "retries": 2, "extractor_retries": 1, "fragment_retries": 2}
 
 
+AUDIO_EXTS = {".wav", ".mp3", ".flac", ".m4a", ".aac", ".ogg", ".opus", ".aiff", ".aif", ".wma", ".webm"}
+
+
+def clean_src(src: str) -> str:
+    """Windows'un 'Yol olarak kopyala'sı tırnaklı verir; tırnakları ve boşlukları at."""
+    return (src or "").strip().strip('"').strip("'").strip()
+
+
+def is_local(src: str) -> bool:
+    try:
+        p = Path(clean_src(src))
+        return p.is_file() and p.suffix.lower() in AUDIO_EXTS
+    except (OSError, ValueError):
+        return False
+
+
+def explain(err: Exception | str) -> str:
+    """yt-dlp'nin ham hatasını kullanıcıya anlaşılır söyle."""
+    text = str(err)
+    if "Sign in to confirm" in text or "not a bot" in text:
+        return ("YouTube bu bilgisayardan gelen istekleri şu an doğruluyor (bot kontrolü). Genellikle birkaç saat içinde "
+                "geçer; o zamana kadar sesi kendin indirip DOSYA SEÇ ile açabilirsin.")
+    if "HTTP Error 429" in text or "Too Many Requests" in text:
+        return "YouTube çok fazla istek geldiği için geçici olarak yavaşlattı. Biraz bekleyip tekrar dene."
+    if "Video unavailable" in text or "Private video" in text:
+        return "Bu video kullanılamıyor (silinmiş, özel ya da bölgene kapalı)."
+    return text.replace("ERROR: ", "").splitlines()[0][:300] if text else "Bilinmeyen hata"
+
+
+def local_meta(path_str: str) -> dict:
+    """Yerel ses dosyasından (etiket ya da dosya adından) sanatçı/şarkı/yıl/süre."""
+    import json
+    import re
+    p = Path(clean_src(path_str))
+    tags, dur = {}, 0.0
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration:format_tags",
+                              "-of", "json", str(p)], capture_output=True, text=True, encoding="utf-8",
+                             errors="replace", creationflags=_NOWIN).stdout
+        fmt = json.loads(out).get("format", {})
+        dur = float(fmt.get("duration") or 0)
+        tags = {k.lower(): v for k, v in (fmt.get("tags") or {}).items()}
+    except Exception:  # noqa: BLE001
+        pass
+    artist, title = tags.get("artist", ""), tags.get("title", "")
+    if not (artist and title):
+        parts = re.split(r"\s+[-–—]\s+", p.stem, maxsplit=1)
+        if len(parts) == 2:
+            artist, title = artist or parts[0], title or parts[1]
+        else:
+            title = title or p.stem
+    ym = re.search(r"(19[2-9]\d|20[0-2]\d)", str(tags.get("date") or tags.get("year") or "") + " " + p.stem)
+    return {"artist": artist.strip(), "title": title.strip(), "year": int(ym.group(1)) if ym else 0,
+            "duration": dur, "video_title": p.name, "genre": "", "country": "", "resolved_url": str(p)}
+
+
 def resolve_url(url: str) -> tuple[str, str]:
     """Doğrudan indirilemeyen sayfaları (örn. Samplette) YouTube'da arayıp gerçek videoya çevirir.
     Dönüş: (kullanılacak url, kullanıcıya not). Diğer linkler olduğu gibi döner."""
@@ -115,6 +171,8 @@ def resolve_url(url: str) -> tuple[str, str]:
     import urllib.request
     from urllib.parse import urlparse
 
+    if is_local(url):
+        return clean_src(url), ""
     host = (urlparse(url).hostname or "").lower()
     if not host.endswith("samplette.io"):
         return url, ""
@@ -141,6 +199,8 @@ def fetch_meta(url: str) -> dict:
     import re
     import yt_dlp
 
+    if is_local(url):
+        return local_meta(url)
     try:
         url, _note = resolve_url(url)
     except Exception:  # noqa: BLE001 - çözülemezse linkle devam et

@@ -74,6 +74,6 @@ def run_samples(samples: list[Sample], google, state, log: Log) -> tuple[int, li
                 ok += 1
                 log(f"✔ Crop {i} tamam")
             except Exception as e:  # noqa: BLE001 - kullanıcıya göster, devam et
-                errors.append(f"Crop {i} ({s.section}): {e}")
-                log(f"✘ Crop {i} hata: {e}")
+                errors.append(f"Crop {i} ({s.section}): {media.explain(e)}")
+                log(f"✘ Crop {i} hata: {media.explain(e)}")
     return ok, errors

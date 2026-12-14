@@ -63,16 +63,20 @@ class Studio(tk.Toplevel):
     def _load(self):
         try:
             from . import analysis
-            self.q.put(("msg", "Link çözülüyor…"))
-            real_url, note = media.resolve_url(self.url)
-            self.app.resolved[self.url] = real_url
-            if note:
-                self.q.put(("msg", note))
-            path, info = media.download_to_cache(real_url, lambda m: self.q.put(("msg", m)))
+            if media.is_local(self.url):  # yerel dosya: indirme yok
+                path, info, note = Path(media.clean_src(self.url)), {"title": Path(media.clean_src(self.url)).stem}, ""
+            else:
+                self.q.put(("msg", "Link çözülüyor…"))
+                real_url, note = media.resolve_url(self.url)
+                self.app.resolved[self.url] = real_url
+                if note:
+                    self.q.put(("msg", note))
+                path, info = media.download_to_cache(real_url, lambda m: self.q.put(("msg", m)))
             self.q.put(("msg", "Ses çözülüyor…"))
             pcm = analysis.decode(path, sr=44100, channels=2)
             if len(pcm) < 44100 * 3:
-                path.unlink(missing_ok=True)
+                if not media.is_local(self.url):
+                    path.unlink(missing_ok=True)
                 raise RuntimeError("bu linkten çalınabilir bir şarkı alınamadı (3 sn'den kısa ses geldi). "
                                    "Şarkının YouTube linkini yapıştır.")
             env = analysis.envelope(pcm, 44100)
@@ -81,7 +85,7 @@ class Studio(tk.Toplevel):
         except ImportError:
             self.q.put(("fail", "Bu özellik için uygulamanın yeni kurulum dosyası gerekli (numpy/miniaudio eksik)."))
         except Exception as e:  # noqa: BLE001
-            self.q.put(("fail", f"Yüklenemedi: {e}"))
+            self.q.put(("fail", f"Yüklenemedi: {media.explain(e)}"))
 
     def _pump(self):
         try:

@@ -203,10 +203,11 @@ class App(tk.Tk):
         self.rule(root, pady=(16, 0))
 
         # 01 Link
-        self.section(root, "01", "LİNK", "リンク")
+        self.section(root, "01", "LİNK / DOSYA", "リンク")
         urlrow = tk.Frame(root, bg=P["bg"])
         urlrow.pack(fill="x")
         self.entry(urlrow, 60, self.v["url"]).pack(side="left", fill="x", expand=True, ipady=7)
+        self.btn(urlrow, "DOSYA SEÇ", self.pick_file).pack(side="left", padx=(8, 0))
         self.btn(urlrow, "BİLGİ GETİR", self.fetch_meta).pack(side="left", padx=(8, 0))
         self.btn(urlrow, "DİNLE & İŞARETLE ▶", self.open_studio, primary=True).pack(side="left", padx=(8, 0))
 
@@ -428,9 +429,9 @@ class App(tk.Tk):
         return self.player
 
     def open_studio(self):
-        url = self.v["url"].get().strip()
-        if not url.startswith("http"):
-            messagebox.showwarning("Link", "Önce YouTube linkini yapıştır.")
+        url = media.clean_src(self.v["url"].get())
+        if not (url.startswith("http") or media.is_local(url)):
+            messagebox.showwarning("Link", "Önce YouTube linkini yapıştır ya da DOSYA SEÇ ile bir ses dosyası aç.")
             return
         if self.studio is not None and self.studio.winfo_exists():
             self.studio.lift()
@@ -467,6 +468,15 @@ class App(tk.Tk):
             except ValueError:
                 pass
         return out
+
+    def pick_file(self):
+        from tkinter import filedialog
+        exts = " ".join("*" + e for e in sorted(media.AUDIO_EXTS))
+        path = filedialog.askopenfilename(title="Ses dosyası seç", parent=self,
+                                          filetypes=[("Ses dosyaları", exts), ("Tüm dosyalar", "*.*")])
+        if path:
+            self.last_fetched = ""
+            self.v["url"].set(path.replace("/", "\\"))
 
     def open_folder(self):
         config.VAULT.mkdir(parents=True, exist_ok=True)
@@ -543,14 +553,14 @@ class App(tk.Tk):
     def _url_changed(self, *_):
         if self._debounce:
             self.after_cancel(self._debounce)
-        url = self.v["url"].get().strip()
-        if url.startswith("http") and url != self.last_fetched:
+        url = media.clean_src(self.v["url"].get())
+        if (url.startswith("http") or media.is_local(url)) and url != self.last_fetched:
             self._debounce = self.after(700, self.fetch_meta)
 
     def fetch_meta(self):
-        url = self.v["url"].get().strip()
-        if not url.startswith("http"):
-            messagebox.showwarning("Link", "Önce YouTube linkini yapıştır.")
+        url = media.clean_src(self.v["url"].get())
+        if not (url.startswith("http") or media.is_local(url)):
+            messagebox.showwarning("Link", "Önce YouTube linkini yapıştır ya da DOSYA SEÇ ile bir ses dosyası aç.")
             return
         if url == self.last_fetched and self.v["artist"].get():
             return
@@ -564,15 +574,15 @@ class App(tk.Tk):
                 self.q.put(("meta", {"artist": m["artist"], "title": m["title"], "year": str(m["year"] or ""),
                                      "genre": m["genre"], "country": m["country"]}))
             except Exception as e:  # noqa: BLE001
-                self.say(f"✘ Bilgi alınamadı: {e}")
+                self.say(f"✘ Bilgi alınamadı: {media.explain(e)}")
         threading.Thread(target=work, daemon=True).start()
 
     def start(self):
         if self.busy:
             return
-        url = self.v["url"].get().strip()
-        if not url.startswith("http"):
-            messagebox.showwarning("Link", "YouTube linkini yapıştır.")
+        url = media.clean_src(self.v["url"].get())
+        if not (url.startswith("http") or media.is_local(url)):
+            messagebox.showwarning("Link", "YouTube linkini yapıştır ya da DOSYA SEÇ ile bir ses dosyası aç.")
             return
         genre = self.v["genre"].get().strip()
         if re.match(r"(?i)https?:|www\.", genre):
@@ -612,7 +622,7 @@ class App(tk.Tk):
                 samples.append(Sample.from_dict({
                     "url": src_url, "artist": clean(meta["artist"]), "title": clean(meta["title"]),
                     "year": meta["year"], "genre": meta["genre"], "country": meta["country"],
-                    "src_cache": self.src_cache.get(url, ""),
+                    "src_cache": self.src_cache.get(url, "") or (url if media.is_local(url) else ""),
                     "start": norm_time(s), "end": norm_time(e),
                     "section": section or f"Chop {i}", "vibe": vibe,
                 }))
@@ -620,8 +630,8 @@ class App(tk.Tk):
                 raise ValueError("Sanatçı, şarkı ve yıl belirlenemedi; elle doldur.")
             ok, errors = run_samples(samples, self.google, self.state, self.say)
         except Exception as e:  # noqa: BLE001
-            errors.append(str(e))
-            self.say(f"✘ {e}")
+            errors.append(media.explain(e))
+            self.say(f"✘ {media.explain(e)}")
         self.q.put(("done", ok, errors))
 
     def _finish(self, ok, errors):
