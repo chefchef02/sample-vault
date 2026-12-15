@@ -86,8 +86,8 @@ Kurulu `.exe` içindeki Python ve kütüphaneler sabittir; yalnızca `app.py` + 
   ile koru ve `launcher.py`'deki gizli içe aktarma listesine ekle.
 
 ## Ses kaynağı kuralı
-YouTube sıkıştırılmış ses (Opus/AAC) verir. `Full_Track/` orijinal dosyayı (webm/m4a/wav…) tutar; WAV'a çevirme (boyut ~17×, kalite
-artmaz). Tam şarkıya her zaman `Sample.find_full()` ile eriş (uzantı değişken); `full_wav` diye bir yol yok. Chop'lar `cut_wav`
+YouTube sıkıştırılmış ses (Opus/AAC) verir. Ableton webm/opus/m4a'yı açamaz: `Full_Track/` içindeki her tam şarkı
+`media.ensure_daw_format()` ile 320k MP3'e çevrilir (eski arşiv açılışta `convert_archive_fulls()` ile). Tam şarkıya her zaman `Sample.find_full()` ile eriş (uzantı değişken); `full_wav` diye bir yol yok. Chop'lar `cut_wav`
 ile 24-bit WAV. Kaynak tanımı `media.describe_audio()`; şarkı satırının Vibe/Not alanına `source_note` yazılır.
 Eski arşivlerde tam şarkı WAV olabilir; `find_full()` ikisini de bulur.
 

@@ -20,8 +20,8 @@ def _origin(sample: Sample) -> str:
 
 
 def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
-    # 1) Tam şarkı: arşivde yoksa indir ve ORİJİNAL biçimiyle sakla (YouTube zaten sıkıştırılmış ses verir;
-    #    WAV'a çevirmek kalite katmaz, yalnızca boyutu ~17 kat büyütür). WAV yalnızca chop'lar için yazılır.
+    # 1) Tam şarkı: arşivde yoksa indir. Ableton webm/opus/m4a'yı açamadığı için tam şarkı hep MP3 olur
+    #    (kaynak niteliği Vibe/Not'ta "kaynak: Opus…" olarak kalır).
     full = sample.find_full()
     if full:
         log("Tam şarkı arşivde var, indirme atlandı")
@@ -32,7 +32,10 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
         full = sample.full_dir / f"{sample.full_stem}{src.suffix.lower()}"
         shutil.move(str(src), str(full))
         log(f"İndirildi: {found}")
-    desc = media.describe_audio(full)
+    desc = media.describe_audio(full)  # kaynak niteliği (dönüşümden önce: opus/aac vb.)
+    if full.suffix.lower() not in media.DAW_SAFE:
+        log("MP3'e çevriliyor (Ableton uyumlu)…")
+        full = media.ensure_daw_format(full)
     sample.source_note = f"kaynak: {desc.split(' · ')[0]} · {_origin(sample)}"
     log(f"Kaynak: {desc} ({_origin(sample)})")
 

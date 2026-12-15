@@ -316,6 +316,43 @@ def to_wav(src: Path, dst: Path) -> None:
     _run(["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-c:a", "pcm_s24le", str(dst)])
 
 
+DAW_SAFE = {".mp3"}  # tam şarkılar hep MP3 (Ableton'da sorunsuz açılır)
+
+
+def ensure_daw_format(path: Path) -> Path:
+    """webm/opus/m4a/wav gibi dosyayı 320k MP3'e çevirir (aynı klasör, aynı ad); özgün dosyayı siler.
+    Zaten MP3 ise dokunmaz. Dönüş: son dosya yolu."""
+    if path.suffix.lower() in DAW_SAFE:
+        return path
+    dst = path.with_suffix(".mp3")
+    tmp = path.with_name(path.stem + ".tmp.mp3")
+    try:
+        to_mp3(path, tmp)
+        tmp.replace(dst)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
+    path.unlink()
+    return dst
+
+
+def convert_archive_fulls() -> int:
+    """Arşivdeki eski (webm/m4a...) tam şarkıları Ableton uyumlu WAV'a çevirir. Dönüş: çevrilen sayı."""
+    from . import config
+    n = 0
+    if not config.VAULT.exists():
+        return 0
+    for d in config.VAULT.glob("*/*/*/Full_Track"):
+        for p in list(d.iterdir()):
+            if p.is_file() and p.suffix.lower() in AUDIO_EXTS and p.suffix.lower() not in DAW_SAFE:
+                try:
+                    ensure_daw_format(p)
+                    n += 1
+                except Exception:  # noqa: BLE001 - bozuk dosya diğerlerini engellemesin
+                    pass
+    return n
+
+
 def cut_wav(src: Path, dst: Path, start: float, end: float) -> None:
     """Çıkış tarafında seek: örnek-hassas kesim (24-bit WAV)."""
     dst.parent.mkdir(parents=True, exist_ok=True)

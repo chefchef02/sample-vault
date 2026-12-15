@@ -532,6 +532,10 @@ class App(tk.Tk):
             media.cleanup_cache()
         except Exception:  # noqa: BLE001
             pass
+        try:  # eski arşivdeki webm/m4a tam şarkıları MP3'e çevir (Ableton uyumlu)
+            media.convert_archive_fulls()
+        except Exception:  # noqa: BLE001
+            pass
         try:
             self._connect()
         finally:
