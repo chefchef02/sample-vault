@@ -33,7 +33,7 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
         shutil.move(str(src), str(full))
         log(f"İndirildi: {found}")
     desc = media.describe_audio(full)  # kaynak niteliği (dönüşümden önce: opus/aac vb.)
-    if full.suffix.lower() not in media.DAW_SAFE:
+    if not media.is_real_mp3(full):
         log("MP3'e çevriliyor (Ableton uyumlu)…")
         full = media.ensure_daw_format(full)
     sample.source_note = f"kaynak: {desc.split(' · ')[0]} · {_origin(sample)}"

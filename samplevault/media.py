@@ -319,20 +319,35 @@ def to_wav(src: Path, dst: Path) -> None:
 DAW_SAFE = {".mp3"}  # tam şarkılar hep MP3 (Ableton'da sorunsuz açılır)
 
 
+def is_real_mp3(path: Path) -> bool:
+    """Uzantıya değil içeriğe bakar (webm'in adını .mp3 yapmak dosyayı MP3 yapmaz)."""
+    if path.suffix.lower() != ".mp3":
+        return False
+    try:
+        with open(path, "rb") as f:
+            head = f.read(3)
+    except OSError:
+        return False
+    return head == b"ID3" or (len(head) >= 2 and head[0] == 0xFF and (head[1] & 0xE0) == 0xE0)
+
+
 def ensure_daw_format(path: Path) -> Path:
-    """webm/opus/m4a/wav gibi dosyayı 320k MP3'e çevirir (aynı klasör, aynı ad); özgün dosyayı siler.
-    Zaten MP3 ise dokunmaz. Dönüş: son dosya yolu."""
-    if path.suffix.lower() in DAW_SAFE:
+    """MP3 olmayan (ya da adı .mp3 olan sahte) dosyayı 320k MP3'e çevirir (aynı klasör, aynı ad);
+    özgün dosyayı siler. Gerçek MP3 ise dokunmaz. Dönüş: son dosya yolu."""
+    if is_real_mp3(path):
         return path
     dst = path.with_suffix(".mp3")
     tmp = path.with_name(path.stem + ".tmp.mp3")
     try:
         to_mp3(path, tmp)
+        if dst == path:
+            path.unlink()
         tmp.replace(dst)
     finally:
         if tmp.exists():
             tmp.unlink()
-    path.unlink()
+    if dst != path and path.exists():
+        path.unlink()
     return dst
 
 
@@ -344,7 +359,7 @@ def convert_archive_fulls() -> int:
         return 0
     for d in config.VAULT.glob("*/*/*/Full_Track"):
         for p in list(d.iterdir()):
-            if p.is_file() and p.suffix.lower() in AUDIO_EXTS and p.suffix.lower() not in DAW_SAFE:
+            if p.is_file() and p.suffix.lower() in AUDIO_EXTS and not is_real_mp3(p):
                 try:
                     ensure_daw_format(p)
                     n += 1
