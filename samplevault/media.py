@@ -351,6 +351,27 @@ def ensure_daw_format(path: Path) -> Path:
     return dst
 
 
+def tag_full_file(path: Path) -> Path:
+    """Tam şarkının adının yanına tempo ve ton yazar: 'Şarkı (2015) · 84bpm E.mp3'.
+    Analiz yoksa/başarısızsa dosyaya dokunmaz. Dönüş: son dosya yolu."""
+    import re
+    try:
+        from . import analysis
+        bpm, key = analysis.song_profile(path)
+    except Exception:  # noqa: BLE001
+        return path
+    tag = " ".join(p for p in (f"{bpm}bpm" if bpm else "", key or "") if p)
+    base = re.sub(r" · (?:\d+bpm)?(?: ?[A-G][#b]?m?)?$", "", path.stem)
+    dst = path.with_name(f"{base} · {tag}{path.suffix}" if tag else f"{base}{path.suffix}")
+    if dst == path or dst.exists():
+        return path
+    try:
+        path.rename(dst)
+    except OSError:
+        return path
+    return dst
+
+
 def convert_archive_fulls() -> int:
     """Arşivdeki eski (webm/m4a...) tam şarkıları Ableton uyumlu WAV'a çevirir. Dönüş: çevrilen sayı."""
     from . import config
@@ -359,12 +380,15 @@ def convert_archive_fulls() -> int:
         return 0
     for d in config.VAULT.glob("*/*/*/Full_Track"):
         for p in list(d.iterdir()):
-            if p.is_file() and p.suffix.lower() in AUDIO_EXTS and not is_real_mp3(p):
-                try:
-                    ensure_daw_format(p)
+            if not (p.is_file() and p.suffix.lower() in AUDIO_EXTS):
+                continue
+            try:
+                if not is_real_mp3(p):
+                    p = ensure_daw_format(p)
                     n += 1
-                except Exception:  # noqa: BLE001 - bozuk dosya diğerlerini engellemesin
-                    pass
+                tag_full_file(p)
+            except Exception:  # noqa: BLE001 - bozuk dosya diğerlerini engellemesin
+                pass
     return n
 
 

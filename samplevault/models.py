@@ -223,7 +223,8 @@ class Sample:
         if not d.exists():
             return None
         found = sorted(p for p in d.iterdir()
-                       if p.is_file() and p.suffix.lower() in AUDIO_EXTS and p.stem == self.full_stem)
+                       if p.is_file() and p.suffix.lower() in AUDIO_EXTS
+                       and (p.stem == self.full_stem or p.stem.startswith(self.full_stem + " · ")))
         return found[0] if found else None
 
     @property

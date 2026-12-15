@@ -36,6 +36,7 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
     if not media.is_real_mp3(full):
         log("MP3'e çevriliyor (Ableton uyumlu)…")
         full = media.ensure_daw_format(full)
+    full = media.tag_full_file(full)  # ada tempo/ton yaz: "Şarkı (2015) · 84bpm E.mp3"
     sample.source_note = f"kaynak: {desc.split(' · ')[0]} · {_origin(sample)}"
     log(f"Kaynak: {desc} ({_origin(sample)})")
 
@@ -68,7 +69,7 @@ def process_one(sample: Sample, google, state, log: Log, tmp: Path) -> None:
     chop_link = google.upload(sample.chop_mp3, folder)
     full_link = state.data["fulls"].get(sample.full_key)
     if not full_link:
-        full_mp3 = tmp / sample.full_name("mp3")
+        full_mp3 = tmp / f"{full.stem}.mp3"
         media.to_mp3(full, full_mp3,
                      {"title": sample.title, "artist": sample.artist, "date": str(sample.year)})
         full_link = google.upload(full_mp3, folder)
