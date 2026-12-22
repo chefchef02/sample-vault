@@ -19,6 +19,30 @@ from tkinter import messagebox
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 
+
+def _load_updated_ytdlp() -> None:
+    """Doğrudan app.py açıldığında da daha yeni indirilmiş yt-dlp varsa onu kullan."""
+    try:
+        from importlib import metadata as _meta
+        cfg = Path(os.environ.get("SAMPLE_VAULT_CONFIG", Path.home() / ".sample_vault"))
+        st = json.loads((cfg / "updates" / "updater.json").read_text(encoding="utf-8"))
+        yt_path = Path(st.get("ytdlp_path", ""))
+        yt_ver = st.get("ytdlp_version", "")
+        if not (yt_path.exists() and yt_ver) or str(yt_path) in sys.path:
+            return
+        vt = lambda s: tuple(int(x) for x in re.findall(r"\d+", s))
+        try:
+            inst_ver = _meta.version("yt-dlp")
+        except Exception:
+            inst_ver = "0"
+        if vt(yt_ver) > vt(inst_ver):
+            sys.path.insert(0, str(yt_path))
+    except Exception:
+        pass
+
+
+_load_updated_ytdlp()
+
 from samplevault import config, media, updater  # noqa: E402
 from samplevault.version import VERSION  # noqa: E402
 from samplevault.models import Sample, broad_genre, clean, folder_name  # noqa: E402
@@ -248,7 +272,18 @@ class App(tk.Tk):
         self.win = self.canvas.create_window((0, 0), window=self.rows_frame, anchor="nw")
         self.rows_frame.bind("<Configure>", lambda _e: self.canvas.configure(scrollregion=self.canvas.bbox("all")))
         self.canvas.bind("<Configure>", lambda e: self.canvas.itemconfigure(self.win, width=e.width))
-        self.canvas.bind_all("<MouseWheel>", lambda e: self.canvas.yview_scroll(int(-e.delta / 120), "units"))
+
+        def _on_wheel(e):
+            if len(self.rows) <= MAXROWS:
+                return
+            w = e.widget
+            while w is not None:
+                if w is self.canvas or w is self.rows_frame:
+                    self.canvas.yview_scroll(int(-e.delta / 120), "units")
+                    return
+                w = getattr(w, "master", None)
+
+        self.bind("<MouseWheel>", _on_wheel)
 
         # Başlat
         bar = tk.Frame(root, bg=P["bg"])
@@ -392,10 +427,20 @@ class App(tk.Tk):
                 elif kind == "conn":
                     self.set_conn(rest[0])
                 elif kind == "meta":
-                    for k, val in rest[0].items():
-                        if val and not self.v[k].get().strip():
-                            self.v[k].set(val)
-                    self.set_status("bilgiler getirildi")
+                    src_url, resolved_url, data = rest
+                    self.resolved[src_url] = resolved_url
+                    if media.clean_src(self.v["url"].get()) == src_url:
+                        for k, val in data.items():
+                            if val and not self.v[k].get().strip():
+                                self.v[k].set(val)
+                        self.set_status("bilgiler getirildi")
+                elif kind == "meta_err":
+                    src_url, msg = rest
+                    self.write(f"✘ Bilgi alınamadı: {msg}", "err")
+                    if self.last_fetched == src_url:
+                        self.last_fetched = ""
+                    if media.clean_src(self.v["url"].get()) == src_url:
+                        self.set_status("bilgi alınamadı")
                 elif kind == "update":
                     self.update_ready = rest[0]
                     self.upd_btn.config(text=f"GÜNCELLEME v{rest[0]}  ·  YENİDEN BAŞLAT")
@@ -614,11 +659,11 @@ class App(tk.Tk):
         def work():
             try:
                 m = media.fetch_meta(url)
-                self.resolved[url] = m.get("resolved_url") or url
-                self.q.put(("meta", {"artist": m["artist"], "title": m["title"], "year": str(m["year"] or ""),
-                                     "genre": m["genre"], "country": m["country"]}))
+                self.q.put(("meta", url, m.get("resolved_url") or url,
+                            {"artist": m["artist"], "title": m["title"], "year": str(m["year"] or ""),
+                             "genre": m["genre"], "country": m["country"]}))
             except Exception as e:  # noqa: BLE001
-                self.say(f"✘ Bilgi alınamadı: {media.explain(e)}")
+                self.q.put(("meta_err", url, media.explain(e)))
         threading.Thread(target=work, daemon=True).start()
 
     def start(self):
@@ -658,7 +703,7 @@ class App(tk.Tk):
                     meta[k] = meta[k] or m[k]
                 meta["year"] = meta["year"] or str(m["year"] or "")
                 self.say(f"→ {meta['artist']} - {meta['title']} ({meta['year']})  ·  {meta['genre'] or '?'}  ·  {meta['country'] or '?'}")
-                self.q.put(("meta", {k: meta[k] for k in ("artist", "title", "year", "genre", "country")}))
+                self.q.put(("meta", url, src_url, {k: meta[k] for k in ("artist", "title", "year", "genre", "country")}))
             if not meta["genre"]:
                 raise ValueError("Tür bulunamadı; TÜR kutusuna elle yaz (örn Jazz, Pop, Rock).")
             samples = []

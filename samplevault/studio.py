@@ -94,9 +94,12 @@ class Studio(tk.Toplevel):
                 kind, *a = self.q.get_nowait()
                 if kind == "msg":
                     self.msg = a[0]
+                    if self.env is None:
+                        self._redraw_wave()
                 elif kind == "fail":
                     self.msg = a[0]
                     self.failed = True
+                    self._redraw_wave()
                 elif kind == "ready":
                     path, title, pcm, env = a
                     self.pcm, self.env, self.name = pcm, env, title
@@ -629,6 +632,9 @@ class Library(tk.Toplevel):
                     self.msg = f"Hata: {a[0]}"
                 elif kind == "note":
                     self.msg = a[0]
+                elif kind == "play":
+                    self._start_play(*a)
+                    continue
                 self.msg_lbl.config(text=self.msg)
         except queue.Empty:
             pass
@@ -690,6 +696,7 @@ class Library(tk.Toplevel):
         g = self.app.google
         if g is None:
             self.msg = "Google bağlı değil."
+            self.msg_lbl.config(text=self.msg)
             return
         self.msg = "Tabloya yazılıyor…"
         self.msg_lbl.config(text=self.msg)
@@ -746,7 +753,7 @@ class Library(tk.Toplevel):
             try:
                 from . import analysis
                 pcm = analysis.decode(path, sr=44100, channels=2)
-                self.after(0, lambda: self._start_play(pl, pcm, e))
+                self.q.put(("play", pl, pcm, e))
             except Exception as ex:  # noqa: BLE001
                 self.q.put(("err", str(ex)))
         threading.Thread(target=work, daemon=True).start()

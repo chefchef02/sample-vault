@@ -107,6 +107,33 @@ def guess_genre_country(strong: str, weak: str = "") -> tuple[str, str]:
 NET = {"socket_timeout": 15, "retries": 2, "extractor_retries": 1, "fragment_retries": 2}
 
 
+def _js_runtimes() -> dict[str, dict]:
+    """yt-dlp'nin YouTube JS challenge çözebilmesi için kurulu JS çalışma ortamlarını bul."""
+    runtimes: dict[str, dict] = {}
+    for cmd, key in (("deno", "deno"), ("node", "node"), ("bun", "bun"), ("quickjs", "quickjs"), ("qjs", "quickjs")):
+        path = shutil.which(cmd)
+        if path and key not in runtimes:
+            runtimes[key] = {"path": path}
+    if "node" not in runtimes and os.name == "nt":
+        prog = os.environ.get("ProgramFiles")
+        if prog:
+            cand = Path(prog) / "nodejs" / "node.exe"
+            if cand.is_file():
+                runtimes["node"] = {"path": str(cand)}
+    return runtimes
+
+
+def _ytdlp_opts(**extra) -> dict:
+    """Ortak yt-dlp ayarları (JS runtime varsa etkinleştir)."""
+    opts: dict = {"quiet": True, "no_warnings": True, "noprogress": True, **NET}
+    runtimes = _js_runtimes()
+    if runtimes:
+        opts["js_runtimes"] = runtimes
+        opts["remote_components"] = ["ejs:github"]
+    opts.update(extra)
+    return opts
+
+
 def describe_audio(path: Path) -> str:
     """'Opus 48 kHz · kayıplı' / 'WAV 44.1 kHz 24-bit · kayıpsız' gibi kısa kaynak tanımı."""
     import json
@@ -152,6 +179,8 @@ def is_local(src: str) -> bool:
 def explain(err: Exception | str) -> str:
     """yt-dlp'nin ham hatasını kullanıcıya anlaşılır söyle."""
     text = str(err)
+    if "Sign in to confirm your age" in text or "age-restricted" in text.lower():
+        return "Bu video yaş sınırı nedeniyle giriş gerektiriyor; sesi kendin indirip DOSYA SEÇ ile açabilirsin."
     if "Sign in to confirm" in text or "not a bot" in text:
         return ("YouTube bu bilgisayardan gelen istekleri şu an doğruluyor (bot kontrolü). Genellikle birkaç saat içinde "
                 "geçer; o zamana kadar sesi kendin indirip DOSYA SEÇ ile açabilirsin.")
@@ -159,6 +188,9 @@ def explain(err: Exception | str) -> str:
         return "YouTube çok fazla istek geldiği için geçici olarak yavaşlattı. Biraz bekleyip tekrar dene."
     if "Video unavailable" in text or "Private video" in text:
         return "Bu video kullanılamıyor (silinmiş, özel ya da bölgene kapalı)."
+    if any(k in text for k in ("getaddrinfo failed", "timed out", "Unable to download webpage",
+                               "NameResolutionError", "ConnectionError")):
+        return "Ağ bağlantısı kurulamadı veya zaman aşımına uğradı. İnternet bağlantını kontrol edip tekrar dene."
     return text.replace("ERROR: ", "").splitlines()[0][:300] if text else "Bilinmeyen hata"
 
 
@@ -209,7 +241,7 @@ def resolve_url(url: str) -> tuple[str, str]:
     if not title:
         raise RuntimeError("Samplette sayfasından şarkı adı okunamadı. Şarkının YouTube linkini yapıştır.")
     import yt_dlp
-    opts = {"quiet": True, "no_warnings": True, "skip_download": True, "noprogress": True, **NET}
+    opts = _ytdlp_opts(skip_download=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(f"ytsearch1:{title}", download=False)
     e = next((x for x in (info or {}).get("entries", []) if x), None)
@@ -231,11 +263,13 @@ def fetch_meta(url: str) -> dict:
         url, _note = resolve_url(url)
     except Exception:  # noqa: BLE001 - çözülemezse linkle devam et
         pass
-    opts = {"quiet": True, "no_warnings": True, "noplaylist": True, "skip_download": True, **NET}
+    opts = _ytdlp_opts(noplaylist=True, skip_download=True)
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(url, download=False)
     if info and "entries" in info:
-        info = next(e for e in info["entries"] if e)
+        info = next((e for e in info["entries"] if e), None)
+    if not info:
+        raise RuntimeError("Video bilgisi alınamadı.")
 
     raw_title = info.get("track") or info.get("title") or ""
     artist = info.get("artist") or ""
@@ -289,15 +323,11 @@ def download(sample: Sample, workdir: Path) -> tuple[Path, str]:
         _sh.copy2(sample.src_cache, dst)
         return dst, "önbellekten (Kesim Stüdyosu)"
     query = sample.url or f"ytsearch1:{sample.artist} - {sample.title}"
-    opts = {
-        "format": "bestaudio/best",
-        "outtmpl": str(workdir / "src.%(ext)s"),
-        "noplaylist": True,
-        "quiet": True,
-        "no_warnings": True,
-        "noprogress": True,
-        **NET,
-    }
+    opts = _ytdlp_opts(
+        format="bestaudio/best",
+        outtmpl=str(workdir / "src.%(ext)s"),
+        noplaylist=True,
+    )
     with yt_dlp.YoutubeDL(opts) as ydl:
         info = ydl.extract_info(query, download=True)
         if info and "entries" in info:
@@ -373,7 +403,7 @@ def tag_full_file(path: Path) -> Path:
 
 
 def convert_archive_fulls() -> int:
-    """Arşivdeki eski (webm/m4a...) tam şarkıları Ableton uyumlu WAV'a çevirir. Dönüş: çevrilen sayı."""
+    """Arşivdeki eski (webm/m4a...) tam şarkıları Ableton uyumlu MP3'e çevirir. Dönüş: çevrilen sayı."""
     from . import config
     n = 0
     if not config.VAULT.exists():
@@ -404,7 +434,8 @@ def cut_wav(src: Path, dst: Path, start: float, end: float) -> None:
 
 def to_mp3(src: Path, dst: Path, tags: dict[str, str] | None = None) -> None:
     dst.parent.mkdir(parents=True, exist_ok=True)
-    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", "-c:a", "libmp3lame", "-b:a", "320k"]
+    codec = ["-c:a", "copy"] if is_real_mp3(src) else ["-c:a", "libmp3lame", "-b:a", "320k"]
+    cmd = ["ffmpeg", "-y", "-v", "error", "-i", str(src), "-vn", *codec]
     for k, v in (tags or {}).items():
         cmd += ["-metadata", f"{k}={v}"]
     _run(cmd + [str(dst)])
@@ -418,11 +449,13 @@ def download_to_cache(url: str, log=lambda _m: None) -> tuple[Path, dict]:
     from . import config
 
     config.CACHE_DIR.mkdir(parents=True, exist_ok=True)
-    base = {"quiet": True, "no_warnings": True, "noplaylist": True, "noprogress": True, **NET}
+    base = _ytdlp_opts(noplaylist=True)
     with yt_dlp.YoutubeDL({**base, "skip_download": True}) as ydl:
         info = ydl.extract_info(url, download=False)
         if info and "entries" in info:
-            info = next(e for e in info["entries"] if e)
+            info = next((e for e in info["entries"] if e), None)
+    if not info:
+        raise RuntimeError("Video bilgisi alınamadı.")
     vid = info["id"]
     hit = next((p for p in config.CACHE_DIR.glob(f"{vid}.*") if p.suffix not in (".part", ".ytdl")), None)
     if hit is None:
@@ -430,7 +463,9 @@ def download_to_cache(url: str, log=lambda _m: None) -> tuple[Path, dict]:
         opts = {**base, "format": "bestaudio/best", "outtmpl": str(config.CACHE_DIR / "%(id)s.%(ext)s")}
         with yt_dlp.YoutubeDL(opts) as ydl:
             ydl.download([url])
-        hit = next(p for p in config.CACHE_DIR.glob(f"{vid}.*") if p.suffix not in (".part", ".ytdl"))
+        hit = next((p for p in config.CACHE_DIR.glob(f"{vid}.*") if p.suffix not in (".part", ".ytdl")), None)
+    if hit is None:
+        raise RuntimeError("İndirilen ses dosyası önbellekte bulunamadı.")
     hit.touch()
     return hit, info
 

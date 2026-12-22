@@ -12,15 +12,33 @@ from . import config
 from .models import Sample
 
 
+_GOOGLE_API_DOMAINS = ("googleapis.com", "google.com", "googleusercontent.com")
+
+
+def _is_google_api_host(host) -> bool:
+    if isinstance(host, bytes):
+        try:
+            host = host.decode("ascii")
+        except UnicodeDecodeError:
+            return False
+    if not isinstance(host, str):
+        return False
+    h = host.strip().rstrip(".").lower()
+    return any(h == d or h.endswith("." + d) for d in _GOOGLE_API_DOMAINS)
+
+
 def _prefer_ipv4() -> None:
     """Bazı ağlarda IPv6 adresi döner ama bağlanmaz; httplib2 zaman aşımında IPv4'e geçmeden hata verir.
-    IPv4 adreslerini öne al (IPv6 listede kalır)."""
+    IPv4 önceliğini yalnızca Google API alan adlarına uygula; YouTube istekleri sistem varsayılanında kalsın."""
     original = socket.getaddrinfo
     if getattr(original, "_ipv4_first", False):
         return
 
-    def ordered(*args, **kwargs):
-        return sorted(original(*args, **kwargs), key=lambda r: r[0] != socket.AF_INET)
+    def ordered(host, *args, **kwargs):
+        res = original(host, *args, **kwargs)
+        if _is_google_api_host(host):
+            return sorted(res, key=lambda r: r[0] != socket.AF_INET)
+        return res
 
     ordered._ipv4_first = True
     socket.getaddrinfo = ordered
